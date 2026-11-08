@@ -836,17 +836,140 @@ function renderMacro() {
   ].map(x => `<li>${x}</li>`).join('');
 }
 
+/* ================= simulador de trades (método da trader-timemachine; cálculo em calculos.js) ================= */
+const TM_CAMPOS = ['tmValor', 'tmPeriodo', 'tmAtivo', 'tmStop', 'tmAlvo', 'tmPrazo', 'tmPos', 'tmCusto'];
+let tmCache = null, TM = null;
+/* calendário do Ibovespa e, nele, o preço e o sinal técnico de cada ação em cada pregão */
+function tmBase() {
+  if (tmCache?.D === D) return tmCache;
+  const ib = D?.indices?.ibov;
+  if (!ib?.t?.length) return null;
+  const dias = ib.t.map(s => Math.floor(s / 86400));
+  const ativos = Object.values(U).map(a => {
+    const x = D.acoes[a.sym], precos = limparSaltos(alinharAosDias(dias, x.t, x.c));
+    return { sym: a.sym, nome: a.nome, prev: a.prev, precos, ret: retornosDiarios(precos), notas: alinharAosDias(dias, x.t, x.c.map((_, i) => i >= 50 ? notaTec(a.I, i) : null)) };
+  });
+  return tmCache = { D, dias, ativos, ibov: alinharAosDias(dias, ib.t, ib.c) };
+}
+function tmParams() {
+  const n = id => parseFloat($(id).value);
+  const p = { valor: n('#tmValor'), periodo: +$('#tmPeriodo').value, ativo: $('#tmAtivo').value, stop: n('#tmStop') / 100, alvo: n('#tmAlvo') / 100, prazo: Math.round(n('#tmPrazo')), maxPos: $('#tmAtivo').value ? 1 : Math.round(n('#tmPos')), custo: n('#tmCusto') / 100 };
+  p.erro = !(p.valor >= 100) ? 'Informe um valor inicial de pelo menos R$ 100.'
+    : !(p.stop >= .001 && p.stop <= .5) ? 'O stop precisa ficar entre 0,1% e 50%.'
+      : !(p.alvo >= .001 && p.alvo <= 2) ? 'O alvo precisa ficar entre 0,1% e 200%.'
+        : !(p.prazo >= 1 && p.prazo <= 60) ? 'O prazo de cada trade precisa ficar entre 1 e 60 pregões.'
+          : !(p.maxPos >= 1 && p.maxPos <= 10) ? 'As ações ao mesmo tempo precisam ficar entre 1 e 10.'
+            : !(p.custo >= 0 && p.custo <= 5) ? 'O custo precisa ficar entre 0% e 5%.' : '';
+  return p;
+}
+const tmData = (b, i) => new Date(b.dias[i] * 864e5).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
+const TM_MOTIVO = { alvo: ['Alvo', 'up'], stop: ['Stop', 'down'], prazo: ['Prazo', 'flat'], fim: ['Fim do período', 'flat'] };
+function renderTM() {
+  const b = tmBase(), sel = $('#tmAtivo');
+  if (!b) { $('#tmAviso').textContent = 'Os dados de mercado ainda não carregaram.'; $('#tmRes').hidden = true; return; }
+  if (sel.options.length !== b.ativos.length + 1) {
+    const atual = sel.value || store.get('af2.tm', {}).tmAtivo || '';
+    sel.innerHTML = '<option value="">Melhores sinais</option>' + [...b.ativos].sort((x, y) => x.sym < y.sym ? -1 : 1).map(a => `<option value="${esc(a.sym)}">${esc(a.sym)}</option>`).join('');
+    sel.value = atual; if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+  }
+  const p = tmParams();
+  $('#tmPos').disabled = !!p.ativo;
+  $('#tmAviso').textContent = p.erro;
+  $('#tmRes').hidden = !!p.erro;
+  if (p.erro) return;
+  store.set('af2.tm', Object.fromEntries(TM_CAMPOS.map(id => [id, document.getElementById(id).value])));
+
+  // o que teria acontecido
+  const fim = b.dias.length - 1, inicio = Math.max(51, b.dias.length - p.periodo);
+  const universo = p.ativo ? b.ativos.filter(a => a.sym === p.ativo) : b.ativos;
+  const h = simularTrades({ ativos: universo, inicio, valor: p.valor, stop: p.stop, alvo: p.alvo, prazo: p.prazo, maxPos: p.maxPos, custo: p.custo });
+  const ibRet = b.ibov[fim] / b.ibov[inicio] - 1, cdiRet = (1 + M.cdi) ** ((fim - inicio) / 252) - 1;
+  $('#tmHistSub').textContent = `${tmData(b, inicio)} a ${tmData(b, fim)}, ${fim - inicio} pregões, ${p.ativo || `${universo.length} ações analisadas`}.`;
+  $('#tmRet').textContent = sgnPct(h.retorno);
+  $('#tmRet').className = 'verdict ' + cls(h.retorno);
+  $('#tmRetV').textContent = `${brl(p.valor)} viraria ${brl(h.valorFinal)} (${h.valorFinal >= p.valor ? '+' : '−'}${brl(Math.abs(h.valorFinal - p.valor))})`;
+  const mini = (l, v, d, c = '') => `<div class="mini"><div class="l">${l}</div><div class="v num ${c}">${v}</div><div class="d">${d}</div></div>`;
+  const dif = x => `${h.retorno - x >= 0 ? 'simulação à frente' : 'simulação atrás'}: ${nf(Math.abs(h.retorno - x) * 100, 1)} pontos`;
+  $('#tmHistKpis').innerHTML = mini('Ibovespa', sgnPct(ibRet), dif(ibRet), cls(ibRet))
+    + mini('CDI', sgnPct(cdiRet), `na taxa atual, ${pct(M.cdi, 2)} a.a.`, cls(cdiRet))
+    + mini('Operações', nf(h.trades.length), h.acerto == null ? 'nenhuma operação' : `${pct(h.acerto, 0)} deram lucro`)
+    + mini('Maior queda', pct(h.maxQueda, 1), 'do pico ao fundo', cls(h.maxQueda));
+  const ponto = (y, k) => ({ x: b.dias[inicio + k] * 864e5, y });
+  chart('chTmHist', { type: 'line', data: { datasets: [
+    { label: 'Simulação', data: h.curva.map(ponto), borderColor: css('--c1'), borderWidth: 2, pointRadius: 0 },
+    { label: 'Ibovespa', data: h.curva.map((_, k) => ponto(b.ibov[inicio + k] != null ? p.valor * b.ibov[inicio + k] / b.ibov[inicio] : null, k)), borderColor: css('--c2'), borderWidth: 1.5, pointRadius: 0, spanGaps: true },
+    { label: 'CDI', data: h.curva.map((_, k) => ponto(p.valor * (1 + M.cdi) ** (k / 252), k)), borderColor: css('--c3'), borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0 }
+  ] }, options: { ...base(), plugins: { legend: legend() }, scales: { x: tScale(), y: axis() } } });
+
+  // futuros simulados
+  const escolhidas = p.ativo ? universo : b.ativos.filter(a => a.prev >= .1).sort((x, y) => y.prev - x.prev).slice(0, p.maxPos);
+  const f = escolhidas.length ? simularFuturos({ ativos: escolhidas.map(a => ({ sym: a.sym, ret: a.ret.slice(-p.periodo) })), valor: p.valor, stop: p.stop, alvo: p.alvo, dias: p.prazo, custo: p.custo }) : { erro: 'Nenhuma ação tem sinal de compra hoje. A simulação não inventa operação: escolha uma ação específica para testar.' };
+  $('#tmFutVazio').textContent = f.erro || '';
+  $('#tmFutVazio').hidden = !f.erro;
+  $('#tmFutBox').hidden = !!f.erro;
+  $('#tmOddsCard').hidden = !!f.erro;
+  TM = { b, h, f };
+  if (!f.erro) {
+    $('#tmFutSub').textContent = `Daqui a ${f.dias} pregões, com ${p.ativo || escolhidas.map(a => a.sym).join(', ')}. Sorteio entre ${f.pregoes} pregões reais, semente ${f.seed}.`;
+    $('#tmFutRet').textContent = sgnPct(f.mediana);
+    $('#tmFutRet').className = 'verdict ' + cls(f.mediana);
+    $('#tmFutV').textContent = `resultado mediano: ${brl(p.valor)} viraria ${brl(f.valorMediano)}`;
+    $('#tmFutKpis').innerHTML = mini('Chance de lucro', pct(f.chanceLucro, 1), `em ${nf(f.replays)} futuros`)
+      + mini('Pior caso (5%)', sgnPct(f.p5), brl(p.valor * (1 + f.p5)), cls(f.p5))
+      + mini('Melhor caso (5%)', sgnPct(f.p95), brl(p.valor * (1 + f.p95)), cls(f.p95))
+      + mini('Resultado médio', `${f.total.rMedio > 0 ? '+' : ''}${nf(f.total.rMedio, 2)}×`, 'o risco de cada trade', cls(f.total.rMedio));
+    const lf = leituraFuturos(f.total, p.alvo / p.stop, f.dias);
+    $('#tmVeredito').innerHTML = [`<li><b>${esc(lf.titulo)}</b></li>`, ...lf.notas.map(n => `<li>${esc(n)}</li>`)].join('');
+    const lbl = f.bandas.map((_, k) => k);
+    const lin = (label, k, cor, extra) => ({ label, data: f.bandas.map(x => x[k]), borderColor: cor, borderWidth: 1, pointRadius: 0, ...extra });
+    chart('chTmFut', { type: 'line', data: { labels: lbl, datasets: [
+      lin('Melhor caso (5%)', 'p95', css('--c3'), {}),
+      lin('Pior caso (5%)', 'p5', css('--c5'), { fill: '-1', backgroundColor: css('--c1') + '26' }),
+      lin('Mediana', 'p50', css('--c1'), { borderWidth: 2 }),
+      { label: 'Valor inicial', data: lbl.map(() => p.valor), borderColor: css('--ink-3'), borderWidth: 1, borderDash: [4, 3], pointRadius: 0 }
+    ] }, options: { ...base(), plugins: { legend: legend() }, scales: { x: { ...axis(), title: { display: true, text: 'pregões à frente', color: css('--ink-3'), font: { size: 11 } } }, y: axis() } } });
+  }
+  tmTabelas();
+}
+function tmTabelas() {
+  if (!TM) return;
+  const { b, h, f } = TM, n = (r, c) => `<span class="num ${c}">${r}</span>`;
+  if (!f.erro) tabela($('#tmOdds'), 'tmOdds', [
+    { k: 'sym', h: 'Ação', v: l => l.sym, asc: true, f: l => linkAtivo(l.sym) },
+    { k: 'sinal', h: 'Sinal hoje', v: l => U[l.sym]?.prev, f: l => pillNivel(U[l.sym]?.prev ?? 0) },
+    { k: 'alvo', h: 'Alvo antes', r: 1, v: l => l.pAlvo, f: l => n(pct(l.pAlvo, 1), '') },
+    { k: 'stop', h: 'Stop antes', r: 1, v: l => l.pStop, f: l => n(pct(l.pStop, 1), '') },
+    { k: 'nenhum', h: 'Nenhum', r: 1, v: l => l.pNenhum, f: l => n(pct(l.pNenhum, 1), '') },
+    { k: 'pos', h: 'Com lucro', r: 1, v: l => l.pPositivo, f: l => n(pct(l.pPositivo, 1), '') },
+    { k: 'med', h: 'Mediana', r: 1, v: l => l.mediana, f: l => n(sgnPct(l.mediana), cls(l.mediana)) }
+  ], f.linhas, { sort: { k: 'sinal', dir: -1 }, rerender: tmTabelas });
+  $('#tmTradesSub').textContent = h.trades.length ? `${nf(h.trades.length)} operações, da mais recente para a mais antiga. Valores depois do custo informado.` : 'Nenhuma operação no período: não houve sinal de compra ou o valor não comprou 1 ação.';
+  tabela($('#tmTrades'), 'tmTrades', [
+    { k: 'sym', h: 'Ação', v: t => t.sym, asc: true, f: t => linkAtivo(t.sym) },
+    { k: 'ent', h: 'Entrada', v: t => t.iEntrada, f: t => n(tmData(b, t.iEntrada), '') },
+    { k: 'sai', h: 'Saída', v: t => t.iSaida, f: t => n(tmData(b, t.iSaida), '') },
+    { k: 'qtd', h: 'Qtd.', r: 1, cls: 'so-desk', v: t => t.qtd, f: t => n(nf(t.qtd), '') },
+    { k: 'pe', h: 'Preço de entrada', r: 1, cls: 'so-desk', v: t => t.pEntrada, f: t => n(nf(t.pEntrada, 2), '') },
+    { k: 'ps', h: 'Preço de saída', r: 1, cls: 'so-desk', v: t => t.pSaida, f: t => n(nf(t.pSaida, 2), '') },
+    { k: 'mot', h: 'Saiu por', v: t => t.motivo, asc: true, f: t => `<span class="pill ${TM_MOTIVO[t.motivo][1]}">${TM_MOTIVO[t.motivo][0]}</span>` },
+    { k: 'pct', h: 'Resultado', r: 1, v: t => t.pct, f: t => n(sgnPct(t.pct), cls(t.pct)) },
+    { k: 'rs', h: 'R$', r: 1, v: t => t.resultado, f: t => n(nf(t.resultado, 2), cls(t.resultado)) }
+  ], h.trades, { sort: { k: 'ent', dir: -1 }, rerender: tmTabelas, empty: 'Nenhuma operação no período.' });
+}
+
 /* ================= orquestração ================= */
 function renderTudo() {
   rebuild(); preencherSelects();
   const pv = previsaoIbov();
   renderStrip(pv); renderPainel(pv); renderChips(); renderRF(); renderOffEditor(); renderCarteira(); renderAcoes(); renderNoticias(); renderMacro();
   if (typeof renderExist === 'function') renderExist();
+  if ($('#tab-tm').classList.contains('on')) renderTM();   // os 10.000 futuros só rodam com a aba aberta
 }
 function goto(tab) {
   document.querySelectorAll('div.tabs [role=tab]').forEach(x => { const on = x.dataset.tab === tab; x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1; });
   document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + tab));
   store.set('af2.tab', tab); history.replaceState(null, '', '#' + tab);
+  if (tab === 'tm' && Object.keys(U).length) renderTM();
 }
 async function atualizarDados() {
   try { await loadScript('dados.js'); } catch {}
@@ -869,6 +992,8 @@ $('#simClose').onclick = () => { SIM.o = null; $('#simCard').hidden = true; rend
 document.querySelectorAll('#aPer button').forEach(b => b.onclick = () => { APER = +b.dataset.v; store.set('af2.aper', APER); renderAcoes(); });
 $('#aVoltar').onclick = () => { const v = VOLTA; VOLTA = null; if (!v) return; goto(v.aba); setTimeout(() => scrollTo({ top: v.y, behavior: SUAVE }), 50); };
 ['#nBusca', '#nCat', '#nTk', '#nSent'].forEach(id => $(id).addEventListener('input', renderNoticias));
+let tmEspera;
+TM_CAMPOS.forEach(id => document.getElementById(id).addEventListener('input', () => { clearTimeout(tmEspera); tmEspera = setTimeout(renderTM, 150); }));
 $('#offAdd').onclick = () => { OFF.unshift({ plat: 'XP', tipo: 'LCA', emissor: '', idx: 'CDI', taxa: 90, prazo: 720, min: 1000, liq: false }); saveOff(); renderOffEditor(); };
 $('#offReset').onclick = () => { if (confirm('Descartar suas edições e voltar para o ofertas.js?')) { try { localStorage.removeItem('af2.offers'); } catch {} OFF = BASE_OFF(); renderOffEditor(); renderChips(); renderRF(); renderCarteira(); } };
 $('#offExport').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`window.OFERTAS = ${JSON.stringify(OFF, null, 2)};\n`], { type: 'text/javascript' })); a.download = 'ofertas.js'; a.click(); };
@@ -903,6 +1028,8 @@ document.querySelectorAll('.scroll, #strip').forEach(el => {
   if (rf) { $('#fValor').value = rf.valor; $('#fPrazo').value = rf.prazo || ''; $('#fIdx').value = rf.idx; $('#fIsento').checked = rf.isento; $('#fFgc').checked = rf.fgc; $('#fLiq').checked = rf.liq; $('#fElig').checked = rf.elig; }
   const cp = store.get('af2.cart', null);
   if (cp) { $('#cValor').value = cp.valor; $('#cPrazo').value = cp.prazo; $('#cPerfil').value = cp.perfil; $('#cRes').value = Math.round(cp.res * 100); $('#cCap').value = Math.round(cp.cap * 100); $('#cCustom').checked = cp.custom; if (cp.obj) $('#cObj').value = cp.obj; }
+  const tm = store.get('af2.tm', null);
+  if (tm) TM_CAMPOS.filter(id => id !== 'tmAtivo' && tm[id] != null).forEach(id => document.getElementById(id).value = tm[id]);
   const tab = location.hash.slice(1) || store.get('af2.tab', 'painel'); if (document.getElementById('tab-' + tab)) goto(tab);
   renderTudo(); a11y(document);
   await loadMacro();

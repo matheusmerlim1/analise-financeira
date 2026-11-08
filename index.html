@@ -183,6 +183,7 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
     <button role="tab" id="aba-carteira" data-tab="carteira" aria-controls="tab-carteira" aria-selected="false" tabindex="-1">Carteira</button>
     <button role="tab" id="aba-rf" data-tab="rf" aria-controls="tab-rf" aria-selected="false" tabindex="-1">Renda fixa</button>
     <button role="tab" id="aba-acoes" data-tab="acoes" aria-controls="tab-acoes" aria-selected="false" tabindex="-1">Ações</button>
+    <button role="tab" id="aba-tm" data-tab="tm" aria-controls="tab-tm" aria-selected="false" tabindex="-1">Simulador</button>
     <button role="tab" id="aba-news" data-tab="news" aria-controls="tab-news" aria-selected="false" tabindex="-1">Notícias</button>
     <button role="tab" id="aba-macro" data-tab="macro" aria-controls="tab-macro" aria-selected="false" tabindex="-1">Juros e câmbio</button>
   </div>
@@ -496,6 +497,69 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
     </div>
   </section>
 
+  <!-- SIMULADOR DE TRADES -->
+  <section class="tab" id="tab-tm" role="tabpanel" aria-labelledby="aba-tm">
+    <div class="card">
+      <h2>Simulador de trades</h2>
+      <p class="sub">Defina o valor e o plano. A página analisa as ações, simula as compras e vendas e mostra o percentual de ganho ou perda. Nenhuma ordem é enviada.</p>
+      <div class="form mt">
+        <label class="f">Valor inicial (R$)<input id="tmValor" type="number" min="100" step="1000" value="10000"></label>
+        <label class="f">Período analisado<select id="tmPeriodo"><option value="63">3 meses</option><option value="126">6 meses</option><option value="252" selected>1 ano</option><option value="378">18 meses</option></select></label>
+        <label class="f">O que operar<select id="tmAtivo"><option value="">Melhores sinais</option></select></label>
+        <label class="f">Stop (% de perda)<input id="tmStop" type="number" min="0.1" max="50" step="0.5" value="5"></label>
+        <label class="f">Alvo (% de ganho)<input id="tmAlvo" type="number" min="0.1" max="200" step="0.5" value="10"></label>
+        <label class="f">Prazo (pregões)<input id="tmPrazo" type="number" min="1" max="60" value="20"></label>
+        <label class="f">Ações ao mesmo tempo<input id="tmPos" type="number" min="1" max="10" value="5"></label>
+        <label class="f">Custo ida e volta (%)<input id="tmCusto" type="number" min="0" max="5" step="0.05" value="0.1"></label>
+      </div>
+      <p class="sub mt" id="tmAviso" role="status"></p>
+    </div>
+    <div id="tmRes">
+      <div class="grid g2 mt">
+        <div class="card">
+          <h2>O que teria acontecido</h2>
+          <p class="sub" id="tmHistSub"></p>
+          <div class="verdict mt" id="tmRet"></div>
+          <p class="sub" id="tmRetV"></p>
+          <div class="mini-grid mt" id="tmHistKpis"></div>
+          <div class="chart mt"><canvas id="chTmHist"></canvas></div>
+        </div>
+        <div class="card">
+          <h2>10.000 futuros simulados</h2>
+          <p class="sub mt" id="tmFutVazio" hidden></p>
+          <div id="tmFutBox">
+            <p class="sub" id="tmFutSub"></p>
+            <div class="verdict mt" id="tmFutRet"></div>
+            <p class="sub" id="tmFutV"></p>
+            <div class="mini-grid mt" id="tmFutKpis"></div>
+            <div class="chart mt"><canvas id="chTmFut"></canvas></div>
+            <ul class="why" id="tmVeredito"></ul>
+          </div>
+        </div>
+      </div>
+      <div class="card mt" id="tmOddsCard">
+        <h2>Chances de cada ação nos futuros simulados</h2>
+        <p class="sub">Quantos futuros bateram primeiro o alvo ou o stop, ou chegaram ao fim do prazo sem tocar nenhum.</p>
+        <div class="scroll short"><table id="tmOdds"></table></div>
+      </div>
+      <div class="card mt">
+        <h2>Operações simuladas</h2>
+        <p class="sub" id="tmTradesSub"></p>
+        <div class="scroll"><table id="tmTrades"></table></div>
+      </div>
+      <div class="card mt">
+        <h2>Como a simulação funciona</h2>
+        <ul class="why">
+          <li><b>Análise:</b> a cada pregão, o sinal técnico da aba Ações escolhe as ações com nota de "Compra" ou melhor, usando só dados até a véspera. A compra sai no fechamento seguinte, em ações inteiras.</li>
+          <li><b>Saída:</b> no fechamento do dia que cruzar o stop ou o alvo, ou ao fim do prazo. O site só tem preços de fechamento, então a perda real pode passar do stop, como aparece na tabela.</li>
+          <li><b>10.000 futuros:</b> método da Time Machine adaptado a pregões diários. Parte das ações com melhor previsão hoje e sorteia pregões reais do período analisado, a mesma data para todas as ações. O stop é testado antes do alvo.</li>
+          <li><b>Fica de fora:</b> imposto de renda, dividendos e o rendimento do dinheiro parado em caixa. O CDI de comparação usa a taxa de hoje em todo o período.</li>
+          <li><b>Limites:</b> a lista contém as ações de hoje, o que favorece o passado, e o sorteio repete a tendência do período escolhido. É uma simulação, não uma previsão: notícias e balanços podem fazer o que aqueles pregões nunca fizeram.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
   <!-- JUROS E CÂMBIO -->
   <section class="tab" id="tab-macro" role="tabpanel" aria-labelledby="aba-macro">
     <div class="grid g2">
@@ -516,8 +580,8 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
 <script src="ofertas.js"></script>
 <script src="dados.js"></script>
 <script src="importadores.js"></script>
-<script src="calculos.js"></script>
-<script src="app.js?v=20261031"></script>
+<script src="calculos.js?v=20261108"></script>
+<script src="app.js?v=20261108"></script>
 <script src="carteira.js?v=20261031"></script>
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">

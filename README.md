@@ -11,6 +11,7 @@ Site que lê o mercado brasileiro e se atualiza sozinho: previsão de tendência
 | **Monte sua carteira → Analisar minha carteira** | Importa vários arquivos de bancos diferentes (extrato de conta da XP em PDF, informe de rendimentos da XP, declaração do IRPF em PDF, extrato de posição da B3 em .xlsx, CSV de corretora, carteira salva .json) e cruza tudo numa linha do tempo do patrimônio. Valores podem ser corrigidos e itens apagados; as escolhas sobrevivem a uma nova importação. Cada ponto de atenção leva até o item que precisa de ajuste. Avalia cada investimento (indo bem, manter, abaixo do CDI, avaliar saída), dá nota à carteira contra o perfil, mostra renda passiva e custos, onde colocar um novo aporte e a projeção no prazo. A carteira salva em JSON pode ser reaberta depois para comparar com o mercado de hoje. Análise opcional com o Claude usando a chave do próprio usuário. |
 | **Buscador de renda fixa** | Filtra por valor, prazo, plataforma, produto, indexador, isenção, FGC e liquidez. Ordena por qualquer coluna (líquido a.a., taxa, prazo, mínimo…). Mostra a melhor oferta de cada plataforma. |
 | **Ações** | Tabela ordenável com retorno, IFR, volatilidade, sinal técnico, humor das notícias, previsão e acerto histórico. Clique numa ação para ver o gráfico e os votos dos indicadores. |
+| **Simulador** | A partir de um valor inicial e de um plano (stop, alvo, prazo, ações ao mesmo tempo, custo), analisa as ações, simula as compras e vendas no passado e sorteia 10.000 futuros. Mostra o percentual de ganho ou perda, a comparação com Ibovespa e CDI, as chances de cada ação e todas as operações. Nenhuma ordem é enviada. |
 | **Notícias** | Manchetes de 7 dias com filtros por tema, ação e tom, e a tendência que elas indicam. |
 | **Juros e câmbio** | Selic, IPCA, dólar e Ibovespa com as projeções do Boletim Focus. |
 
@@ -31,6 +32,7 @@ XP, BTG e as demais plataformas não publicam a prateleira em API aberta (exige 
 - **Previsão de ação** = 70% técnico + 15% notícias da ação + 15% força do setor. **Previsão do Ibovespa** = técnico do índice, amplitude (ações em alta × baixa), notícias, direção dos juros e dólar.
 - **Acerto histórico**: o sinal técnico é recalculado em cada pregão dos últimos 2 anos e comparado com o retorno das 4 semanas seguintes, ao lado da referência "sempre alta".
 - **Carteira**: método das skills trader-budget (teto por ativo com redistribuição, descarte de fatias abaixo de R$ 100, arredondamento), trader-risk (FGC por emissor, teto, prazo, mínimo, reserva) e trader-rebalance (revisar quando uma classe desviar mais de 5 pontos).
+- **Simulador**: método da skill trader-timemachine (v2), adaptado a pregões diários porque o site só tem fechamentos. No passado, o sinal da véspera decide a compra, feita no fechamento do dia, com saída no fechamento que cruzar o stop ou o alvo. Nos futuros, cada dia sorteia um pregão real do período (a mesma data para todas as ações, semente 19), com o stop testado antes do alvo. Não considera IR, dividendos nem rendimento do caixa.
 - **Renda fixa**: IR regressivo, isenção de LCI/LCA/CRA/CRI/debênture incentivada, custódia do Tesouro, carência mínima de LCI (12 m) e LCA (9 m), CDI e IPCA futuros pela curva do Focus.
 
 ## Privacidade
@@ -41,7 +43,7 @@ Extratos e carteiras são lidos **só no navegador** e guardados no `localStorag
 
 ```bash
 npm install
-npm test        # Jest: leitura de extratos (XP, B3, IR) e cálculos (IR, dimensionamento, aporte)
+npm test        # Jest: leitura de extratos (XP, B3, IR), cálculos (IR, dimensionamento, aporte) e simulador de trades
 ```
 O GitHub Actions roda os testes antes de cada publicação; se algum falhar, o site não é atualizado.
 
