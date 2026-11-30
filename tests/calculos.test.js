@@ -104,3 +104,69 @@ describe('distribuirAporte', () => {
     expect(distribuirAporte({ rf: 500, acoes: 500 }, { rf: .5, acoes: .5 }, 200)).toEqual({ rf: 100, acoes: 100 });
   });
 });
+
+describe('comparador de aplicações', () => {
+  const { compararAplicacoes, avaliarAplicacao } = require('../calculos');
+  const cen = { valor: 10000, meses: 24, cdi: .10, selic: .101, ipca: .045, trMes: 0 };
+  test('CDB 100% do CDI em 2 anos: IR de 15% sobre o rendimento', () => {
+    const r = avaliarAplicacao({ tipo: 'CDB', idx: 'CDI', taxa: 100 }, cen);
+    const bruto = 10000 * (Math.pow(1.10, 730 / 365) - 1);
+    expect(r.ir).toBeCloseTo(bruto * .15, 0);
+    expect(r.final).toBeCloseTo(10000 + bruto * .85, 0);
+    expect(r.eqCdb).toBeCloseTo(100, 0);
+  });
+  test('LCI de 90% do CDI (isenta) ganha de CDB de 100% (tributado) e vence o ranking', () => {
+    const { linhas, melhor } = compararAplicacoes([
+      { id: 1, tipo: 'CDB', idx: 'CDI', taxa: 100 },
+      { id: 2, tipo: 'LCI', idx: 'CDI', taxa: 90 },
+      { id: 3, tipo: 'Poupança', idx: '—', taxa: 0 },
+    ], cen);
+    expect(melhor.id).toBe(2);
+    expect(linhas.map(l => l.id)).toEqual([2, 1, 3]);
+    expect(linhas[0].difMelhor).toBe(0);
+    expect(linhas[2].difMelhor).toBeLessThan(0);
+    expect(linhas[0].eqCdb).toBeGreaterThan(100);   // equivale a um CDB acima de 100% do CDI
+  });
+  test('poupança com Selic acima de 8,5%: 0,5% ao mês + TR, isenta', () => {
+    const r = avaliarAplicacao({ tipo: 'Poupança', idx: '—' }, { ...cen, trMes: .001 });
+    expect(r.final).toBeCloseTo(10000 * Math.pow(1.006, 24), 2);
+    expect(r.ir).toBe(0);
+  });
+  test('fundo DI com taxa de administração rende menos que CDB de mesma taxa (adm + come-cotas)', () => {
+    const cdb = avaliarAplicacao({ tipo: 'CDB', idx: 'CDI', taxa: 100 }, cen);
+    const fundo = avaliarAplicacao({ tipo: 'Fundo DI / Renda fixa', idx: 'CDI', taxa: 100, adm: 0.5 }, cen);
+    expect(fundo.final).toBeLessThan(cdb.final);
+    expect(fundo.custos).toBeGreaterThan(0);
+    const semAdm = avaliarAplicacao({ tipo: 'Fundo DI / Renda fixa', idx: 'CDI', taxa: 100, adm: 0 }, cen);
+    expect(semAdm.final).toBeLessThan(cdb.final);   // só o come-cotas já tira um pouco dos juros compostos
+    expect(semAdm.ir).toBeCloseTo(cdb.ir, -1);      // mas o IR total no fim é o mesmo 15%
+  });
+  test('Tesouro Selic: sem custódia até R$ 10 mil, 0,20% a.a. acima', () => {
+    const pouco = avaliarAplicacao({ tipo: 'Tesouro Selic', idx: 'Selic', taxa: 0.1 }, cen);
+    const muito = avaliarAplicacao({ tipo: 'Tesouro Selic', idx: 'Selic', taxa: 0.1 }, { ...cen, valor: 50000 });
+    expect(pouco.custos).toBeCloseTo(0, 5);
+    expect(muito.custos).toBeGreaterThan(0);
+  });
+  test('IPCA+ usa a inflação esperada; taxa líquida não paga IR', () => {
+    const ipca = avaliarAplicacao({ tipo: 'Tesouro IPCA+', idx: 'IPCA', taxa: 6 }, cen);
+    expect(ipca.real).toBeGreaterThan(0.04);
+    const outro = avaliarAplicacao({ tipo: 'Outro (taxa líquida)', idx: 'Líquida', taxa: 10 }, cen);
+    expect(outro.final).toBeCloseTo(10000 * Math.pow(1.10, 730 / 365), 2);
+    expect(outro.ir).toBe(0);
+  });
+  test('LCI com prazo menor que a carência vai para o fim e não pode ser a melhor', () => {
+    const { linhas, melhor } = compararAplicacoes([
+      { id: 'lci', tipo: 'LCI', idx: 'CDI', taxa: 120 },
+      { id: 'cdb', tipo: 'CDB', idx: 'CDI', taxa: 100 },
+    ], { ...cen, meses: 6 });
+    expect(melhor.id).toBe('cdb');
+    expect(linhas.at(-1).id).toBe('lci');
+    expect(linhas.at(-1).avisos.join(' ')).toMatch(/12 meses/);
+  });
+  test('avisos: FGC acima de 250 mil e marcação a mercado', () => {
+    const r = avaliarAplicacao({ tipo: 'CDB', idx: 'CDI', taxa: 100 }, { ...cen, valor: 300000 });
+    expect(r.avisos.join(' ')).toMatch(/FGC/);
+    const pre = avaliarAplicacao({ tipo: 'Tesouro Prefixado', idx: 'Pré', taxa: 13 }, cen);
+    expect(pre.avisos.join(' ')).toMatch(/vencimento/);
+  });
+});

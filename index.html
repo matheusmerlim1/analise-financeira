@@ -163,6 +163,34 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
 .pular{position:absolute;left:12px;top:-60px;z-index:2147483001;background:var(--panel);color:var(--accent);border:2px solid var(--accent);border-radius:7px;padding:8px 12px;font-weight:600;text-decoration:none}
 .pular:focus{top:8px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* comparador de aplicações */
+.scroll.livre{max-height:none}
+.cmp-form{max-width:440px}
+.cmp-tbl td{vertical-align:middle}
+.cmp-tbl select,.cmp-tbl input{min-height:34px}
+.cmp-tbl .un{font-size:12px;color:var(--ink-2);white-space:nowrap}
+.cmp-melhor{display:grid;gap:4px;padding:12px 14px;border-radius:10px;background:var(--up-soft);border:1px solid var(--up)}
+.cmp-melhor .cmp-vence{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--up)}
+.cmp-melhor .cmp-nome{font-size:18px;font-weight:700;color:var(--ink)}
+.cmp-melhor p{margin:0;color:var(--ink-2)}
+.cmp-melhor.vazio{background:var(--panel-2);border-color:var(--line)}
+#cmpRank tr.lider td{background:var(--up-soft)}
+#cmpRank tr.invalido td{opacity:.75}
+.cmp-aviso{display:block;font-size:12px;color:var(--warn)}
+#cmpChartBox{height:220px}
+@media (max-width:640px){
+  .cmp-tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .cmp-tbl,.cmp-tbl tbody,.cmp-tbl tr,.cmp-tbl td{display:block;width:100%}
+  .cmp-tbl tr{position:relative;padding:10px 44px 10px 10px;border-bottom:1px solid var(--line)}
+  .cmp-tbl td{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:8px;padding:3px 0;text-align:left;border:0}
+  .cmp-tbl td::before{content:attr(data-rot);font-size:12px;color:var(--ink-2)}
+  .cmp-tbl td.cmp-del{position:absolute;top:8px;right:6px;width:auto;display:block}
+  .cmp-tbl td.cmp-del::before{content:none}
+  .cmp-tbl td input,.cmp-tbl td select{width:100%}
+  .cmp-tbl td.r{grid-template-columns:96px 1fr auto}
+  .cmp-tbl td.r input{text-align:left}
+}
 </style>
 </head>
 <body>
@@ -182,6 +210,7 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
     <button role="tab" id="aba-painel" data-tab="painel" aria-controls="tab-painel" aria-selected="true">Painel</button>
     <button role="tab" id="aba-carteira" data-tab="carteira" aria-controls="tab-carteira" aria-selected="false" tabindex="-1">Carteira</button>
     <button role="tab" id="aba-rf" data-tab="rf" aria-controls="tab-rf" aria-selected="false" tabindex="-1">Renda fixa</button>
+    <button role="tab" id="aba-cmp" data-tab="cmp" aria-controls="tab-cmp" aria-selected="false" tabindex="-1">Comparar</button>
     <button role="tab" id="aba-acoes" data-tab="acoes" aria-controls="tab-acoes" aria-selected="false" tabindex="-1">Ações</button>
     <button role="tab" id="aba-tm" data-tab="tm" aria-controls="tab-tm" aria-selected="false" tabindex="-1">Simulador</button>
     <button role="tab" id="aba-news" data-tab="news" aria-controls="tab-news" aria-selected="false" tabindex="-1">Notícias</button>
@@ -398,7 +427,7 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
     <div class="card mt" id="simCard" hidden>
       <div class="row sp">
         <div><h2 id="simTitle">Simulação</h2><p class="sub" id="simSub"></p></div>
-        <button class="btn ghost" id="simClose" title="Fechar" aria-label="Fechar a simulação"><span aria-hidden="true">✕</span></button>
+        <div class="row"><button class="btn" id="simCmpBtn">Comparar com outras aplicações</button><button class="btn ghost" id="simClose" title="Fechar" aria-label="Fechar a simulação"><span aria-hidden="true">✕</span></button></div>
       </div>
       <div class="grid g12 mt">
         <div>
@@ -431,6 +460,39 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
       <div class="row mt"><button class="btn" id="offAdd">+ Oferta</button><button class="btn" id="offExport">Baixar como ofertas.js</button><button class="btn ghost" id="offReset">Voltar para o ofertas.js</button></div>
       <div class="scroll mt"><table id="offTbl"></table></div>
     </details>
+  </section>
+
+  <!-- COMPARAR APLICAÇÕES -->
+  <section class="tab" id="tab-cmp" role="tabpanel" aria-labelledby="aba-cmp">
+    <div class="card">
+      <h2>Qual aplicação rende mais?</h2>
+      <p class="sub">Cadastre as opções que você está considerando, de qualquer tipo. Todas usam o mesmo valor e o mesmo prazo, para comparar de igual para igual.</p>
+      <div class="form mt cmp-form">
+        <label class="f">Quanto vai investir (R$)<input id="cmpValor" type="number" min="100" step="1000"></label>
+        <label class="f">Por quanto tempo (meses)<input id="cmpPrazo" type="number" min="1" max="360"></label>
+      </div>
+      <div class="row mt"><button class="btn" id="cmpAdd">+ Adicionar aplicação</button><button class="btn ghost" id="cmpEx">Preencher com exemplo</button><button class="btn ghost" id="cmpLimpar">Limpar</button></div>
+      <div class="scroll livre mt"><table id="cmpTbl" class="cmp-tbl"></table></div>
+      <p class="sub mt" id="cmpCen"></p>
+    </div>
+    <div class="card mt" id="cmpResCard">
+      <h2>Resultado</h2>
+      <div id="cmpMelhor" class="cmp-melhor mt" role="status"></div>
+      <div class="scroll livre mt"><table id="cmpRank"></table></div>
+      <div class="chart mt" id="cmpChartBox"><canvas id="chCmp"></canvas></div>
+    </div>
+    <div class="card mt"><h2>Como o cálculo é feito</h2>
+      <ul class="why">
+        <li><b>Imposto de renda</b> regressivo sobre o rendimento: 22,5% até 6 meses, 20% até 1 ano, 17,5% até 2 anos e 15% acima. LCI, LCA, CRA, CRI, debênture incentivada e poupança são isentas.</li>
+        <li><b>CDI, Selic e IPCA</b> futuros seguem a curva do Boletim Focus no prazo escolhido (média esperada, não a taxa de hoje).</li>
+        <li><b>Tesouro Direto</b>: custódia da B3 de 0,20% a.a. (no Tesouro Selic, só acima de R$ 10 mil). Prefixado e IPCA+ vendidos antes do vencimento podem render mais ou menos (marcação a mercado); o cálculo considera levar até o fim do prazo.</li>
+        <li><b>Fundo DI / renda fixa</b>: a taxa de administração sai da cota todo ano e o come-cotas cobra 15% do rendimento a cada 6 meses; no resgate completa a alíquota do prazo.</li>
+        <li><b>Poupança</b>: 0,5% ao mês + TR com a Selic acima de 8,5%, senão 70% da Selic + TR; rende só em meses completos.</li>
+        <li><b>Equivale a CDB de</b>: quanto um CDB tributado precisaria pagar (% do CDI) para entregar o mesmo valor. Ajuda a comparar isento com tributado.</li>
+        <li>Carência: LCI exige 12 meses e LCA 9; com prazo menor elas vão para o fim da lista. FGC cobre até R$ 250 mil por instituição.</li>
+      </ul>
+      <p class="sub">Ferramenta de estudo, não é recomendação de investimento.</p>
+    </div>
   </section>
 
   <!-- AÇÕES -->
@@ -580,8 +642,8 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
 <script src="ofertas.js"></script>
 <script src="dados.js"></script>
 <script src="importadores.js"></script>
-<script src="calculos.js?v=20261108"></script>
-<script src="app.js?v=20261108"></script>
+<script src="calculos.js?v=20261130"></script>
+<script src="app.js?v=20261130"></script>
 <script src="carteira.js?v=20261031"></script>
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">

@@ -219,4 +219,81 @@ function leituraFuturos({ pAlvo, pStop, pNenhum, rMedio }, r, dias) {
   return { titulo, notas };
 }
 
-if (typeof module !== 'undefined') module.exports = { aliquotaIR, dimensionar, distribuirAporte, evolucaoCarteira, indiceAcumulado, rentabilidade, instituicaoLiquidada, extratosMovimentacao, periodoDisponivel, geradorSemente, percentilOrd, alinharAosDias, retornosDiarios, limparSaltos, simularTrades, simularFuturos, leituraFuturos };
+/* ================= comparador de aplicações =================
+ * A pessoa cadastra opções de tipos diferentes; todas com o mesmo valor e prazo, para comparar de igual
+ * para igual. cen traz as taxas médias esperadas no prazo (a.a., decimais): cdi, selic, ipca e trMes. */
+const TIPOS_COMPARAR = {
+  'CDB':                    { idx: ['CDI', 'Pré', 'IPCA'], taxa: 100, ir: true,  fgc: true },
+  'LCI':                    { idx: ['CDI', 'Pré', 'IPCA'], taxa: 90,  ir: false, fgc: true, carencia: 12 },
+  'LCA':                    { idx: ['CDI', 'Pré', 'IPCA'], taxa: 90,  ir: false, fgc: true, carencia: 9 },
+  'CRA':                    { idx: ['CDI', 'Pré', 'IPCA'], taxa: 95,  ir: false, empresa: true },
+  'CRI':                    { idx: ['CDI', 'Pré', 'IPCA'], taxa: 95,  ir: false, empresa: true },
+  'Debênture':              { idx: ['CDI', 'Pré', 'IPCA'], taxa: 110, ir: true,  empresa: true },
+  'Debênture incentivada':  { idx: ['IPCA', 'CDI', 'Pré'], taxa: 6.5, ir: false, empresa: true },
+  'Tesouro Selic':          { idx: ['Selic'],              taxa: 0.1, ir: true,  tesouro: true },
+  'Tesouro Prefixado':      { idx: ['Pré'],                taxa: 13,  ir: true,  tesouro: true, mercado: true },
+  'Tesouro IPCA+':          { idx: ['IPCA'],               taxa: 7,   ir: true,  tesouro: true, mercado: true },
+  'Poupança':               { idx: ['—'],                  taxa: 0,   ir: false, fgc: true },
+  'Fundo DI / Renda fixa':  { idx: ['CDI'],                taxa: 100, ir: true,  fundo: true, adm: 0.5 },
+  'Outro (taxa líquida)':   { idx: ['Líquida'],            taxa: 10,  ir: false },
+};
+
+/* rendimento bruto anual de uma aplicação no cenário */
+function brutoAnual(it, cen) {
+  const taxa = (+it.taxa || 0) / 100;
+  if (it.idx === 'CDI') { const d = Math.pow(1 + cen.cdi, 1 / 252) - 1; return Math.pow(1 + d * taxa, 252) - 1; }
+  if (it.idx === 'Selic') return (1 + cen.selic) * (1 + taxa) - 1;
+  if (it.idx === 'IPCA') return (1 + cen.ipca) * (1 + taxa) - 1;
+  return taxa;   // Pré e "taxa líquida"
+}
+
+function avaliarAplicacao(it, cen) {
+  const regra = TIPOS_COMPARAR[it.tipo] || TIPOS_COMPARAR['Outro (taxa líquida)'];
+  const V = cen.valor, dias = Math.max(1, Math.round(cen.meses * 30.4)), anos = dias / 365;
+  const avisos = [];
+  let final, ir = 0, custos = 0;
+  if (it.tipo === 'Poupança') {
+    // rende só no aniversário: meses inteiros; Selic acima de 8,5% → 0,5% ao mês + TR, senão 70% da Selic + TR
+    const m = cen.selic > .085 ? .005 + (cen.trMes || 0) : Math.pow(1 + .7 * cen.selic, 1 / 12) - 1 + (cen.trMes || 0);
+    final = V * Math.pow(1 + m, Math.floor(cen.meses));
+    if (cen.meses % 1) avisos.push('rende só em meses completos (aniversário)');
+  } else if (regra.fundo) {
+    // taxa de administração sai da cota; come-cotas de 15% a cada 6 meses; no resgate, completa até a alíquota do prazo
+    const bruto = brutoAnual(it, cen), adm = (+it.adm || 0) / 100, r = (1 + bruto) * (1 - adm) - 1;
+    let saldo = V, pago = 0, resto = anos;
+    while (resto >= .5) { const novo = saldo * Math.pow(1 + r, .5), t = (novo - saldo) * .15; saldo = novo - t; pago += t; resto -= .5; }
+    saldo *= Math.pow(1 + r, resto);
+    const ganho = saldo + pago - V, comp = Math.max(0, ganho * aliquotaIR(dias) - pago);
+    final = saldo - comp; ir = pago + comp;
+    custos = V * (Math.pow(1 + bruto, anos) - Math.pow(1 + r, anos));
+    avisos.push('come-cotas (15% a cada 6 meses) e taxa de administração já descontados');
+  } else {
+    const bruto = brutoAnual(it, cen);
+    const custA = regra.tesouro ? ((it.tipo === 'Tesouro Selic' && V <= 10000) ? 0 : .002) : 0;
+    const rend = V * (Math.pow(1 + bruto - custA, anos) - 1);
+    custos = V * (Math.pow(1 + bruto, anos) - 1) - rend;
+    ir = regra.ir ? Math.max(0, rend) * aliquotaIR(dias) : 0;
+    final = V + rend - ir;
+  }
+  if (regra.carencia && cen.meses < regra.carencia) avisos.push(`${it.tipo} exige no mínimo ${regra.carencia} meses: não existe com esse prazo`);
+  if (regra.fgc && V > 250000) avisos.push('acima de R$ 250 mil por instituição o FGC não cobre');
+  if (regra.empresa) avisos.push('sem FGC: depende da saúde da empresa emissora');
+  if (regra.mercado) avisos.push('vendendo antes do vencimento, o preço pode subir ou cair');
+  const lucro = final - V;
+  const liqAA = Math.pow(final / V, 1 / anos) - 1;
+  // % do CDI que um CDB tributado precisaria pagar para chegar ao mesmo valor
+  const dCdi = Math.pow(1 + cen.cdi, 1 / 252) - 1, aliq = aliquotaIR(dias);
+  const eqCdb = lucro > 0 ? (Math.pow(1 + lucro / (V * (1 - aliq)), 1 / (252 * anos)) - 1) / dCdi * 100 : 0;
+  return { ...it, final, lucro, ir, custos, liqAA, real: (1 + liqAA) / (1 + cen.ipca) - 1, eqCdb, avisos, valido: !(regra.carencia && cen.meses < regra.carencia) };
+}
+
+/* ordena da que entrega mais para a que entrega menos; aplicações que não existem no prazo vão para o fim */
+function compararAplicacoes(itens, cen) {
+  const linhas = itens.map(it => avaliarAplicacao(it, cen))
+    .sort((a, b) => (b.valido - a.valido) || (b.final - a.final));
+  const melhor = linhas.find(l => l.valido) || null;
+  linhas.forEach(l => { l.difMelhor = melhor ? l.final - melhor.final : 0; });
+  return { linhas, melhor };
+}
+
+if (typeof module !== 'undefined') module.exports = { TIPOS_COMPARAR, brutoAnual, avaliarAplicacao, compararAplicacoes,  aliquotaIR, dimensionar, distribuirAporte, evolucaoCarteira, indiceAcumulado, rentabilidade, instituicaoLiquidada, extratosMovimentacao, periodoDisponivel, geradorSemente, percentilOrd, alinharAosDias, retornosDiarios, limparSaltos, simularTrades, simularFuturos, leituraFuturos };

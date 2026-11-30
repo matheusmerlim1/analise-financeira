@@ -957,11 +957,113 @@ function tmTabelas() {
   ], h.trades, { sort: { k: 'ent', dir: -1 }, rerender: tmTabelas, empty: 'Nenhuma operação no período.' });
 }
 
+/* ================= comparar aplicações ================= */
+const CMP_EXEMPLO = () => [
+  { tipo: 'CDB', idx: 'CDI', taxa: 110 },
+  { tipo: 'LCI', idx: 'CDI', taxa: 92 },
+  { tipo: 'LCA', idx: 'CDI', taxa: 90 },
+  { tipo: 'Tesouro Selic', idx: 'Selic', taxa: 0.1 },
+  { tipo: 'Tesouro IPCA+', idx: 'IPCA', taxa: 7 },
+  { tipo: 'Fundo DI / Renda fixa', idx: 'CDI', taxa: 100, adm: 0.8 },
+  { tipo: 'Poupança', idx: '—', taxa: 0 },
+];
+let CMP = store.get('af2.cmp', null) || { valor: 10000, meses: 24, itens: CMP_EXEMPLO() };
+let cmpSeq = 1;
+CMP.itens.forEach(it => { if (!it.id) it.id = cmpSeq++; else cmpSeq = Math.max(cmpSeq, it.id + 1); });
+const salvarCmp = () => store.set('af2.cmp', CMP);
+const nfTaxa = v => String(+v).replace('.', ',');
+function nomeAplicacao(it) {
+  if (it.nome) return it.nome;
+  if (it.tipo === 'Poupança') return 'Poupança';
+  if (it.tipo === 'Tesouro Selic') return `Tesouro Selic${+it.taxa ? ' + ' + nfTaxa(it.taxa) + '%' : ''}`;
+  if (it.tipo === 'Outro (taxa líquida)') return `Outro: ${nfTaxa(it.taxa)}% a.a. líquido`;
+  if (it.tipo === 'Tesouro IPCA+') return `Tesouro IPCA+ ${nfTaxa(it.taxa)}%`;
+  if (it.tipo === 'Tesouro Prefixado') return `Tesouro Prefixado ${nfTaxa(it.taxa)}% a.a.`;
+  const tx = it.idx === 'CDI' ? `${nfTaxa(it.taxa)}% do CDI` : it.idx === 'IPCA' ? `IPCA + ${nfTaxa(it.taxa)}%` : `${nfTaxa(it.taxa)}% a.a. pré`;
+  const base = it.tipo === 'Fundo DI / Renda fixa' ? 'Fundo DI' : it.tipo;
+  return `${base} ${tx}${it.tipo === 'Fundo DI / Renda fixa' ? ` (adm. ${nfTaxa(it.adm || 0)}%)` : ''}`;
+}
+const unidadeTaxa = it => ({ CDI: '% do CDI', IPCA: '% a.a. + IPCA', 'Pré': '% a.a.', Selic: '% a.a. + Selic', 'Líquida': '% a.a. líquido' }[it.idx] || '');
+function cenarioCmp() {
+  const m = CMP.meses, cdi = cdiMedio(m);
+  return { valor: CMP.valor, meses: m, cdi, selic: cdi + spreadCdi(), ipca: ipcaMedio(m), trMes: M.trMes };
+}
+function renderCmpEditor() {
+  $('#cmpValor').value = CMP.valor; $('#cmpPrazo').value = CMP.meses;
+  const tipos = Object.keys(TIPOS_COMPARAR);
+  $('#cmpTbl').innerHTML = `<thead><tr><th>Aplicação</th><th>Tipo</th><th>Indexador</th><th class="r">Taxa</th><th class="r">Taxa de adm.</th><th><span class="vh">Remover</span></th></tr></thead><tbody>${CMP.itens.map((it, i) => {
+    const regra = TIPOS_COMPARAR[it.tipo], n = i + 1, semTaxa = it.tipo === 'Poupança';
+    return `<tr data-i="${i}">
+      <td data-rot="Aplicação"><input data-k="nome" value="${esc(it.nome || '')}" placeholder="${esc(nomeAplicacao({ ...it, nome: '' }))}" aria-label="Nome da aplicação ${n} (opcional)"></td>
+      <td data-rot="Tipo"><select data-k="tipo" aria-label="Tipo da aplicação ${n}">${tipos.map(t => `<option${t === it.tipo ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></td>
+      <td data-rot="Indexador">${regra.idx.length > 1 ? `<select data-k="idx" aria-label="Indexador da aplicação ${n}">${regra.idx.map(x => `<option${x === it.idx ? ' selected' : ''}>${x}</option>`).join('')}</select>` : `<span class="un">${regra.idx[0] === '—' ? 'sem indexador' : regra.idx[0]}</span>`}</td>
+      <td class="r" data-rot="Taxa">${semTaxa ? '<span class="un">regra oficial</span>' : `<input class="n num" data-k="taxa" type="number" step="0.1" value="${it.taxa}" aria-label="Taxa da aplicação ${n} em ${unidadeTaxa(it)}"> <span class="un">${unidadeTaxa(it)}</span>`}</td>
+      <td class="r" data-rot="Taxa de adm.">${regra.fundo ? `<input class="n num" data-k="adm" type="number" step="0.1" min="0" value="${it.adm ?? regra.adm}" aria-label="Taxa de administração da aplicação ${n}, % ao ano"> <span class="un">% a.a.</span>` : '<span class="un">—</span>'}</td>
+      <td class="cmp-del"><button class="btn ghost" data-del="${i}" aria-label="Remover a aplicação ${n}"><span aria-hidden="true">✕</span></button></td></tr>`;
+  }).join('') || '<tr><td colspan="6" class="sub">Nenhuma aplicação. Adicione uma ou preencha com o exemplo.</td></tr>'}</tbody>`;
+  $('#cmpTbl').querySelectorAll('[data-k]').forEach(el => el.addEventListener('change', () => {
+    const it = CMP.itens[+el.closest('tr').dataset.i], k = el.dataset.k;
+    if (k === 'tipo') {
+      const regra = TIPOS_COMPARAR[el.value];
+      Object.assign(it, { tipo: el.value, idx: regra.idx.includes(it.idx) ? it.idx : regra.idx[0], taxa: regra.taxa, adm: regra.fundo ? regra.adm : undefined });
+      salvarCmp(); renderCmpEditor(); renderCmp();
+      $(`#cmpTbl tr[data-i="${CMP.itens.indexOf(it)}"] [data-k="tipo"]`)?.focus();
+      return;
+    }
+    it[k] = el.type === 'number' ? +el.value : el.value;
+    if (k === 'idx') { const regra = TIPOS_COMPARAR[it.tipo]; if (el.value === 'IPCA' || el.value === 'Pré') it.taxa = el.value === 'IPCA' ? 6.5 : 13; else it.taxa = regra.taxa > 20 ? regra.taxa : 100; renderCmpEditor(); }
+    salvarCmp(); renderCmp();
+  }));
+  $('#cmpTbl').querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+    CMP.itens.splice(+b.dataset.del, 1); salvarCmp(); renderCmpEditor(); renderCmp(); $('#cmpAdd').focus();
+  });
+}
+function renderCmp() {
+  const cen = cenarioCmp();
+  $('#cmpCen').textContent = `Cenário para ${CMP.meses} meses (Boletim Focus): CDI médio de ${pct(cen.cdi)} a.a., Selic ${pct(cen.selic)} e inflação (IPCA) de ${pct(cen.ipca)} a.a.`;
+  if (!CMP.itens.length) {
+    $('#cmpMelhor').className = 'cmp-melhor vazio mt'; $('#cmpMelhor').innerHTML = '<p>Adicione pelo menos uma aplicação para comparar.</p>';
+    $('#cmpRank').innerHTML = ''; $('#cmpChartBox').hidden = true; return;
+  }
+  const { linhas, melhor } = compararAplicacoes(CMP.itens, cen);
+  const segundo = linhas.filter(l => l.valido)[1];
+  $('#cmpMelhor').className = 'cmp-melhor mt' + (melhor ? '' : ' vazio');
+  $('#cmpMelhor').innerHTML = melhor
+    ? `<span class="cmp-vence">Mais rentável</span><span class="cmp-nome">${esc(nomeAplicacao(melhor))}</span>
+       <p>Você investe ${brl(CMP.valor)} e recebe <b>${brl(melhor.final)}</b> em ${CMP.meses} meses: ${brl(melhor.lucro)} de lucro já sem imposto e custos (${pct(melhor.liqAA)} ao ano, ${pct(melhor.real)} acima da inflação).</p>
+       ${segundo ? `<p>Rende <b>${brl(melhor.final - segundo.final)}</b> a mais que a segunda opção (${esc(nomeAplicacao(segundo))}).${melhor.eqCdb && !TIPOS_COMPARAR[melhor.tipo].ir ? ` Por ser isenta de IR, equivale a um CDB de ${nf(melhor.eqCdb, 1)}% do CDI.` : ''}</p>` : ''}`
+    : '<p>Nenhuma das aplicações existe com esse prazo (veja os avisos).</p>';
+  tabela($('#cmpRank'), 'cmp', [
+    { k: 'pos', h: '#', f: r => r.valido ? linhas.filter(l => l.valido).indexOf(r) + 1 : '—' },
+    { k: 'nome', h: 'Aplicação', w: 1, f: r => `<b>${esc(nomeAplicacao(r))}</b>${r.avisos.map(a => `<span class="cmp-aviso">${esc(a)}</span>`).join('')}` },
+    { k: 'final', h: 'Você recebe', r: 1, f: r => `<b class="num">${brl(r.final)}</b>` },
+    { k: 'lucro', h: 'Lucro líquido', r: 1, f: r => `<span class="num ${r.lucro >= 0 ? 'up' : 'down'}">${brl(r.lucro)}</span>` },
+    { k: 'aa', h: 'Líquido ao ano', r: 1, f: r => `<span class="num">${pct(r.liqAA)}</span>` },
+    { k: 'real', h: 'Acima da inflação', r: 1, cls: 'so-desk', f: r => `<span class="num">${pct(r.real)}</span>` },
+    { k: 'ir', h: 'Imposto', r: 1, cls: 'so-desk', f: r => r.ir > .5 ? `<span class="num">${brl(r.ir)}</span>` : '<span class="pill up">isento</span>' },
+    { k: 'custos', h: 'Custos', r: 1, cls: 'so-desk', f: r => r.custos > .5 ? `<span class="num">${brl(r.custos)}</span>` : '—' },
+    { k: 'eq', h: 'Equivale a CDB de', r: 1, cls: 'so-desk', f: r => r.eqCdb ? `<span class="num">${nf(r.eqCdb, 1)}% CDI</span>` : '—' },
+    { k: 'dif', h: 'Diferença p/ a melhor', r: 1, f: r => !r.valido ? '—' : r.difMelhor === 0 ? '<span class="pill up">melhor</span>' : `<span class="num down">− ${brl(-r.difMelhor)}</span>` },
+  ], linhas, { rowCls: r => r === melhor ? 'lider' : r.valido ? '' : 'invalido' });
+  const validas = linhas.filter(l => l.valido);
+  $('#cmpChartBox').hidden = !validas.length;
+  if (validas.length) chart('chCmp', { type: 'bar', data: { labels: validas.map(nomeAplicacao), datasets: [{ label: 'Lucro líquido (R$)', data: validas.map(l => Math.round(l.lucro)), backgroundColor: validas.map(l => l === melhor ? css('--up') : css('--c1')), borderRadius: 4 }] },
+    options: { ...base(), indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + brl(c.parsed.x) } } }, scales: { x: { ...axis(), ticks: { ...axis().ticks, callback: v => brl(v) } }, y: axis() } } });
+}
+function adicionarAoComparador(o, valor, meses) {
+  const mapa = { 'Tesouro Pré': 'Tesouro Prefixado' };
+  const tipo = mapa[o.tipo] || (TIPOS_COMPARAR[o.tipo] ? o.tipo : 'CDB');
+  const idx = tipo === 'Tesouro Selic' ? 'Selic' : o.idx;
+  CMP.itens.push({ id: cmpSeq++, nome: `${o.tipo} ${fmtTaxa(o)} · ${o.plat}`, tipo, idx, taxa: tipo === 'Tesouro Selic' ? 0.1 : o.taxa });
+  if (valor) CMP.valor = valor; if (meses) CMP.meses = meses;
+  salvarCmp(); renderCmpEditor(); renderCmp(); goto('cmp');
+}
+
 /* ================= orquestração ================= */
 function renderTudo() {
   rebuild(); preencherSelects();
   const pv = previsaoIbov();
-  renderStrip(pv); renderPainel(pv); renderChips(); renderRF(); renderOffEditor(); renderCarteira(); renderAcoes(); renderNoticias(); renderMacro();
+  renderStrip(pv); renderPainel(pv); renderChips(); renderRF(); renderOffEditor(); renderCmpEditor(); renderCmp(); renderCarteira(); renderAcoes(); renderNoticias(); renderMacro();
   if (typeof renderExist === 'function') renderExist();
   if ($('#tab-tm').classList.contains('on')) renderTM();   // os 10.000 futuros só rodam com a aba aberta
 }
@@ -987,6 +1089,17 @@ document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => goto(b.d
 ['#fValor', '#fPrazo', '#fIdx', '#fBusca', '#fIsento', '#fFgc', '#fLiq', '#fElig'].forEach(id => $(id).addEventListener('input', renderRF));
 ['#simValor', '#simPrazo'].forEach(id => $(id).addEventListener('input', renderSim));
 $('#simClose').onclick = () => { SIM.o = null; $('#simCard').hidden = true; renderRF(); };
+$('#simCmpBtn').onclick = () => { if (SIM.o) adicionarAoComparador(SIM.o, +$('#simValor').value || 0, SIM.o.liq ? (+$('#simPrazo').value || 12) : Math.round(SIM.o.prazo / 30.4)); };
+['#cmpValor', '#cmpPrazo'].forEach(id => $(id).addEventListener('input', () => {
+  CMP.valor = Math.max(100, +$('#cmpValor').value || 0); CMP.meses = Math.min(360, Math.max(1, Math.round(+$('#cmpPrazo').value || 1)));
+  salvarCmp(); renderCmp();
+}));
+$('#cmpAdd').onclick = () => {
+  CMP.itens.push({ id: cmpSeq++, tipo: 'CDB', idx: 'CDI', taxa: 100 }); salvarCmp(); renderCmpEditor(); renderCmp();
+  $(`#cmpTbl tr[data-i="${CMP.itens.length - 1}"] [data-k="tipo"]`)?.focus();
+};
+$('#cmpEx').onclick = () => { CMP.itens = CMP_EXEMPLO().map(it => ({ ...it, id: cmpSeq++ })); salvarCmp(); renderCmpEditor(); renderCmp(); };
+$('#cmpLimpar').onclick = () => { CMP.itens = []; salvarCmp(); renderCmpEditor(); renderCmp(); };
 ['#cValor', '#cPrazo', '#cPerfil', '#cPlat', '#cRes', '#cCap', '#cCustom', '#cObj'].forEach(id => $(id).addEventListener('input', renderCarteira));
 ['#aTipo', '#aBusca', '#aSetor', '#aSinal'].forEach(id => $(id).addEventListener('input', renderAcoes));
 document.querySelectorAll('#aPer button').forEach(b => b.onclick = () => { APER = +b.dataset.v; store.set('af2.aper', APER); renderAcoes(); });
