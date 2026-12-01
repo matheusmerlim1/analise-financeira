@@ -1052,7 +1052,12 @@ function renderCmp() {
 }
 /* ---------- aplicações descritas em texto: o Claude lê, o site calcula ---------- */
 // versão privada: a chave vem do config.js (chaveCadastrada, em carteira.js); pública: a do visitante
-const chaveIA = () => (typeof chaveCadastrada === 'function' && chaveCadastrada()) || $('#cmpIaKey').value.trim();
+const chaveIA = () => (typeof chaveCadastrada === 'function' && chaveCadastrada()) || $('#iaKey').value.trim();
+// guarda (ou esquece) a chave do visitante; na versão privada não há o que guardar
+function lembrarChave(key) {
+  if (typeof chaveCadastrada === 'function' && chaveCadastrada()) return;
+  try { $('#iaLembrar').checked ? localStorage.setItem('af2.aikey', key) : localStorage.removeItem('af2.aikey'); } catch {}
+}
 const ESQUEMA_APLICACOES = {
   type: 'object', additionalProperties: false, required: ['aplicacoes', 'duvidas', 'comentario'],
   properties: {
@@ -1084,8 +1089,8 @@ let IA_APLIC = null;   // última leitura do texto (para "levar para o comparado
 async function analisarTextoIA() {
   const out = $('#cmpIaOut'), texto = $('#cmpIaTexto').value.trim(), key = chaveIA();
   if (texto.length < 10) { out.innerHTML = '<p class="down">Escreva suas aplicações na caixa acima (tipo, taxa, valor e prazo, do jeito que souber).</p>'; $('#cmpIaTexto').focus(); return; }
-  if (!/^sk-ant-/.test(key)) { out.innerHTML = '<p class="down">Cole uma chave da API Anthropic (começa com sk-ant-). Crie em console.anthropic.com → API Keys.</p>'; $('#cmpIaKey').focus(); return; }
-  if (!(typeof chaveCadastrada === 'function' && chaveCadastrada())) { try { $('#cmpIaLembrar').checked ? localStorage.setItem('af2.aikey', key) : localStorage.removeItem('af2.aikey'); } catch {} }
+  if (!/^sk-ant-/.test(key)) { out.innerHTML = '<p class="down">Cole uma chave da API Anthropic (começa com sk-ant-). Crie em console.anthropic.com → API Keys.</p>'; $('#iaKey').focus(); return; }
+  lembrarChave(key);
   const btn = $('#cmpIaRun'); btn.disabled = true; btn.textContent = 'analisando…';
   out.innerHTML = '<p class="sub">O Claude está lendo suas aplicações (pode levar até um minuto)…</p>';
   const cen = cenarioCmp();
@@ -1142,8 +1147,8 @@ function renderTextoIA(dados, modelo) {
     <div class="ai">${mdSimples(dados.comentario || '')}<p class="sub">Leitura do texto por ${esc(modelo || 'Claude')}; os números são calculados pelo site · ${new Date().toLocaleString('pt-BR')}</p></div>`;
   $('#cmpIaLevar').onclick = () => {
     CMP.itens = linhas.map(l => ({ id: cmpSeq++, nome: l.descricao, tipo: l.tipo, idx: l.idx, taxa: l.taxa, adm: l.adm }));
-    salvarCmp(); renderCmpEditor(); renderCmp();
-    $('#cmpTbl').scrollIntoView({ behavior: SUAVE, block: 'start' });
+    salvarCmp(); renderCmpEditor(); renderCmp(); goto('cmp');
+    setTimeout(() => $('#cmpTbl').scrollIntoView({ behavior: SUAVE, block: 'start' }), 50);
   };
 }
 
@@ -1193,15 +1198,6 @@ $('#simCmpBtn').onclick = () => { if (SIM.o) adicionarAoComparador(SIM.o, +$('#s
   salvarCmp(); renderCmp();
 }));
 $('#cmpIaRun').onclick = analisarTextoIA;
-// carteira.js (onde vive chaveCadastrada) carrega depois deste arquivo: decide quando a página terminar
-document.addEventListener('DOMContentLoaded', () => {
-if (typeof chaveCadastrada === 'function' && chaveCadastrada()) {
-  $('#cmpIaKey').hidden = true; $('#cmpIaLembrarL').hidden = true;
-  $('#cmpIaSub').innerHTML = 'Escreva do seu jeito todas as aplicações que você tem ou está pensando. O Claude entende cada uma e o site calcula, com IR, custos e Focus, qual é a mais eficiente (maior rendimento líquido ao ano). <b>Versão privada:</b> usa a chave cadastrada no <code>config.js</code>.';
-} else {
-  try { const k = localStorage.getItem('af2.aikey'); if (k) { $('#cmpIaKey').value = k; $('#cmpIaLembrar').checked = true; } } catch {}
-}
-});
 $('#cmpAdd').onclick = () => {
   CMP.itens.push({ id: cmpSeq++, tipo: 'CDB', idx: 'CDI', taxa: 100 }); salvarCmp(); renderCmpEditor(); renderCmp();
   $(`#cmpTbl tr[data-i="${CMP.itens.length - 1}"] [data-k="tipo"]`)?.focus();

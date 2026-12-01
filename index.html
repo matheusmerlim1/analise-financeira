@@ -56,6 +56,9 @@ header.top{display:flex;justify-content:space-between;align-items:center;gap:12p
 div.tabs{display:flex;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px;overflow-x:auto;margin-bottom:10px;position:sticky;top:6px;z-index:5;box-shadow:var(--shadow)}
 div.tabs button{flex:0 0 auto;border:0;background:none;color:var(--ink-2);font:inherit;font-weight:500;padding:6px 12px;border-radius:7px;cursor:pointer}
 div.tabs button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
+div.tabs button.aba-ia{color:var(--accent);font-weight:600;box-shadow:inset 0 0 0 1px var(--accent)}
+.ia-atalho .row{gap:10px}
+#iaKey{font-family:ui-monospace,Consolas,monospace;font-size:13px}
 section.tab{display:none}section.tab.on{display:block}
 .grid{display:grid;gap:10px}
 .g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g12{grid-template-columns:1fr 2fr}.g21{grid-template-columns:2fr 1fr}
@@ -212,6 +215,7 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
   <!-- abas no padrão ARIA: setas trocam de aba, Home/End vão para a primeira/última (app.js) -->
   <div class="tabs" role="tablist" aria-label="Seções do painel">
     <button role="tab" id="aba-painel" data-tab="painel" aria-controls="tab-painel" aria-selected="true">Painel</button>
+    <button role="tab" id="aba-ia" data-tab="ia" class="aba-ia" aria-controls="tab-ia" aria-selected="false" tabindex="-1"><span aria-hidden="true">✦ </span>Análise com IA</button>
     <button role="tab" id="aba-carteira" data-tab="carteira" aria-controls="tab-carteira" aria-selected="false" tabindex="-1">Carteira</button>
     <button role="tab" id="aba-rf" data-tab="rf" aria-controls="tab-rf" aria-selected="false" tabindex="-1">Renda fixa</button>
     <button role="tab" id="aba-cmp" data-tab="cmp" aria-controls="tab-cmp" aria-selected="false" tabindex="-1">Comparar</button>
@@ -360,15 +364,8 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
         <p class="sub mt" id="eSnapTxt"></p>
         <div class="scroll short mt"><table id="eSnap"></table></div>
       </div>
-      <div class="card mt">
-        <div class="row sp"><h2>Análise com IA (Claude)</h2><span class="pill acc">opcional</span></div>
-        <p class="sub" id="aiSub">Envia um resumo da carteira (tipos, valores, taxas — sem nome, CPF ou conta) e o contexto de mercado ao Claude, usando a <b>sua</b> chave da API Anthropic (console.anthropic.com). A chave vai direto do seu navegador para a Anthropic; este site não tem servidor.</p>
-        <div class="row mt">
-          <input id="aiKey" type="password" placeholder="sk-ant-…" aria-label="Sua chave da API Anthropic" autocomplete="off" style="flex:1;min-width:200px">
-          <label class="ck"><input type="checkbox" id="aiRemember"> lembrar neste navegador</label>
-          <button class="btn" id="aiRun">Analisar com IA</button>
-        </div>
-        <div id="aiOut" class="ai mt" aria-live="polite"></div>
+      <div class="card mt ia-atalho">
+        <div class="row sp"><p class="sub" style="margin:0">Quer a opinião do Claude sobre esta carteira?</p><button class="btn" data-goto="ia">✦ Ir para Análise com IA</button></div>
       </div>
     </div>
     <div id="modoZero">
@@ -466,19 +463,41 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
     </details>
   </section>
 
-  <!-- COMPARAR APLICAÇÕES -->
-  <section class="tab" id="tab-cmp" role="tabpanel" aria-labelledby="aba-cmp">
-    <div class="card" id="cmpIaCard">
+  <!-- ANÁLISE COM IA -->
+  <section class="tab" id="tab-ia" role="tabpanel" aria-labelledby="aba-ia">
+    <div class="card" id="iaChaveCard">
+      <div class="row sp"><h2>Análise com IA (Claude)</h2><span class="pill acc">opcional</span></div>
+      <p class="sub" id="iaSub">As análises abaixo usam a <b>sua</b> chave da API Anthropic (crie em console.anthropic.com → API Keys). A chave vai direto do seu navegador para a Anthropic; este site não tem servidor.</p>
+      <div class="row mt" id="iaChaveRow">
+        <label class="f" for="iaKey" style="flex:1;min-width:220px">Sua chave da API Anthropic
+          <input id="iaKey" type="text" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" spellcheck="false" translate="no"></label>
+        <label class="ck"><input type="checkbox" id="iaLembrar"> lembrar neste navegador</label>
+      </div>
+    </div>
+    <div class="card mt" id="cmpIaCard">
       <div class="row sp"><h2>Descreva suas aplicações e a IA compara</h2><span class="pill acc">análise com IA</span></div>
-      <p class="sub" id="cmpIaSub">Escreva do seu jeito todas as aplicações que você tem ou está pensando. O Claude entende cada uma e o site calcula, com IR, custos e Focus, qual é a mais eficiente (maior rendimento líquido ao ano). Usa a <b>sua</b> chave da API Anthropic, que vai direto do navegador para a Anthropic.</p>
+      <p class="sub" id="cmpIaSub">Escreva do seu jeito todas as aplicações que você tem ou está pensando. O Claude entende cada uma e o site calcula, com IR, custos e Focus, qual é a mais eficiente (maior rendimento líquido ao ano).</p>
       <label class="f mt" for="cmpIaTexto">Suas aplicações</label>
       <textarea id="cmpIaTexto" rows="5" placeholder="Ex.: Tenho 20 mil num CDB do Inter a 110% do CDI até 2028, 8 mil na poupança, 15 mil numa LCI de 93% do CDI por 2 anos e penso em pôr 10 mil no Tesouro IPCA+ 2035."></textarea>
       <div class="row mt">
-        <input id="cmpIaKey" type="password" placeholder="sk-ant-…" aria-label="Sua chave da API Anthropic" autocomplete="off" style="flex:1;min-width:200px">
-        <label class="ck" id="cmpIaLembrarL"><input type="checkbox" id="cmpIaLembrar"> lembrar neste navegador</label>
         <button class="btn" id="cmpIaRun">Analisar com IA</button>
       </div>
       <div id="cmpIaOut" class="mt" aria-live="polite"></div>
+    </div>
+    <div class="card mt">
+      <div class="row sp"><h2>Análise da sua carteira</h2><span class="pill acc">análise com IA</span></div>
+      <p class="sub" id="aiSub">Usa os investimentos que você cadastrou na aba Carteira (modo "Já invisto"). Envia só um resumo — tipos, valores e taxas, sem nome, CPF ou conta — e o contexto de mercado; o Claude comenta riscos, concentração e o que vale ajustar.</p>
+      <div class="row mt">
+        <button class="btn" id="aiRun">Analisar com IA</button>
+      </div>
+      <div id="aiOut" class="ai mt" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- COMPARAR APLICAÇÕES -->
+  <section class="tab" id="tab-cmp" role="tabpanel" aria-labelledby="aba-cmp">
+    <div class="card ia-atalho">
+      <div class="row sp"><p class="sub" style="margin:0">Prefere escrever suas aplicações em texto e deixar a IA montar a comparação?</p><button class="btn" data-goto="ia">✦ Ir para Análise com IA</button></div>
     </div>
     <div class="card mt">
       <h2>Qual aplicação rende mais?</h2>
@@ -658,9 +677,9 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
 <script src="ofertas.js"></script>
 <script src="dados.js"></script>
 <script src="importadores.js"></script>
-<script src="calculos.js?v=20261201"></script>
-<script src="app.js?v=20261201"></script>
-<script src="carteira.js?v=20261201"></script>
+<script src="calculos.js?v=20261202"></script>
+<script src="app.js?v=20261202"></script>
+<script src="carteira.js?v=20261202"></script>
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">
 <a id="mr-portfolio-btn" href="https://matheusmerlim1.github.io/" target="_blank" rel="noopener"
