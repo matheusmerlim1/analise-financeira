@@ -58,6 +58,7 @@ div.tabs button{flex:0 0 auto;border:0;background:none;color:var(--ink-2);font:i
 div.tabs button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
 div.tabs button.aba-ia{color:var(--accent);font-weight:600;box-shadow:inset 0 0 0 1px var(--accent)}
 .ia-atalho .row{gap:10px}
+.ia-ex{gap:6px;align-items:center}.ia-ex .btn{font-size:13px;padding:4px 12px;border:1px solid var(--line);border-radius:99px;color:var(--accent)}
 #iaKey{font-family:ui-monospace,Consolas,monospace;font-size:13px}
 section.tab{display:none}section.tab.on{display:block}
 .grid{display:grid;gap:10px}
@@ -475,12 +476,17 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
       </div>
     </div>
     <div class="card mt" id="cmpIaCard">
-      <div class="row sp"><h2>Descreva suas aplicações e a IA compara</h2><span class="pill acc">análise com IA</span></div>
-      <p class="sub" id="cmpIaSub">Escreva do seu jeito todas as aplicações que você tem ou está pensando. O Claude entende cada uma e o site calcula, com IR, custos e Focus, qual é a mais eficiente (maior rendimento líquido ao ano).</p>
-      <label class="f mt" for="cmpIaTexto">Suas aplicações</label>
-      <textarea id="cmpIaTexto" rows="5" placeholder="Ex.: Tenho 20 mil num CDB do Inter a 110% do CDI até 2028, 8 mil na poupança, 15 mil numa LCI de 93% do CDI por 2 anos e penso em pôr 10 mil no Tesouro IPCA+ 2035."></textarea>
+      <div class="row sp"><h2>Pergunte à IA sobre aplicações</h2><span class="pill acc">análise com IA</span></div>
+      <p class="sub" id="cmpIaSub">Escreva do seu jeito: quanto quer investir e em quais opções, o que você já tem, ou uma dúvida qualquer. O Claude entende a pergunta e o site calcula, com IR, custos e Focus, quanto cada opção rende de verdade.</p>
+      <label class="f mt" for="cmpIaTexto">Sua pergunta</label>
+      <textarea id="cmpIaTexto" rows="4" placeholder="Ex.: Tenho R$ 4.000 para investir por 1 ano. Vale mais um CDB de 110% do CDI, uma LCI de 92% do CDI ou o Tesouro Selic?"></textarea>
+      <div class="row mt ia-ex" id="cmpIaEx"><span class="sub">Exemplos:</span>
+        <button class="btn ghost" data-ex="Tenho R$ 4.000 para investir por 1 ano. Vale mais um CDB de 110% do CDI, uma LCI de 92% do CDI ou o Tesouro Selic?">R$ 4.000: CDB, LCI ou Tesouro?</button>
+        <button class="btn ghost" data-ex="Tenho R$ 10.000 e posso deixar 2 anos sem mexer. Onde rende mais?">R$ 10.000 por 2 anos: onde rende mais?</button>
+        <button class="btn ghost" data-ex="Tenho 20 mil num CDB do Inter a 110% do CDI até 2028, 8 mil na poupança e 15 mil numa LCI de 93% do CDI por 2 anos. Qual está rendendo melhor?">Comparar o que já tenho</button>
+      </div>
       <div class="row mt">
-        <button class="btn" id="cmpIaRun">Analisar com IA</button>
+        <button class="btn" id="cmpIaRun">Perguntar à IA</button>
       </div>
       <div id="cmpIaOut" class="mt" aria-live="polite"></div>
     </div>
@@ -497,7 +503,7 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
   <!-- COMPARAR APLICAÇÕES -->
   <section class="tab" id="tab-cmp" role="tabpanel" aria-labelledby="aba-cmp">
     <div class="card ia-atalho">
-      <div class="row sp"><p class="sub" style="margin:0">Prefere escrever suas aplicações em texto e deixar a IA montar a comparação?</p><button class="btn" data-goto="ia">✦ Ir para Análise com IA</button></div>
+      <div class="row sp"><p class="sub" style="margin:0">Prefere perguntar em texto — "tenho R$ 4.000, qual destas rende mais?" — e deixar a IA montar a comparação?</p><button class="btn" data-goto="ia">✦ Ir para Análise com IA</button></div>
     </div>
     <div class="card mt">
       <h2>Qual aplicação rende mais?</h2>
@@ -677,9 +683,9 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
 <script src="ofertas.js"></script>
 <script src="dados.js"></script>
 <script src="importadores.js"></script>
-<script src="calculos.js?v=20261202"></script>
-<script src="app.js?v=20261202"></script>
-<script src="carteira.js?v=20261202"></script>
+<script src="calculos.js?v=20261203"></script>
+<script src="app.js?v=20261203"></script>
+<script src="carteira.js?v=20261203"></script>
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">
 <a id="mr-portfolio-btn" href="https://matheusmerlim1.github.io/" target="_blank" rel="noopener"
