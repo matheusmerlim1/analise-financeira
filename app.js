@@ -1050,6 +1050,103 @@ function renderCmp() {
   if (validas.length) chart('chCmp', { type: 'bar', data: { labels: validas.map(nomeAplicacao), datasets: [{ label: 'Lucro líquido (R$)', data: validas.map(l => Math.round(l.lucro)), backgroundColor: validas.map(l => l === melhor ? css('--up') : css('--c1')), borderRadius: 4 }] },
     options: { ...base(), indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + brl(c.parsed.x) } } }, scales: { x: { ...axis(), ticks: { ...axis().ticks, callback: v => brl(v) } }, y: axis() } } });
 }
+/* ---------- aplicações descritas em texto: o Claude lê, o site calcula ---------- */
+// versão privada: a chave vem do config.js (chaveCadastrada, em carteira.js); pública: a do visitante
+const chaveIA = () => (typeof chaveCadastrada === 'function' && chaveCadastrada()) || $('#cmpIaKey').value.trim();
+const ESQUEMA_APLICACOES = {
+  type: 'object', additionalProperties: false, required: ['aplicacoes', 'duvidas', 'comentario'],
+  properties: {
+    aplicacoes: { type: 'array', items: {
+      type: 'object', additionalProperties: false,
+      required: ['descricao', 'tipo', 'idx', 'taxa', 'adm', 'valor', 'meses'],
+      properties: {
+        descricao: { type: 'string', description: 'nome curto como a pessoa escreveu, ex.: "CDB do Inter"' },
+        tipo: { type: 'string', enum: Object.keys(TIPOS_COMPARAR) },
+        idx: { type: 'string', enum: ['CDI', 'Pré', 'IPCA', 'Selic', '—', 'Líquida'] },
+        taxa: { type: 'number', description: '% do CDI; ou % a.a. pré; ou o adicional sobre IPCA/Selic; 0 se não houver' },
+        adm: { type: 'number', description: 'taxa de administração % a.a. (só fundo); 0 se não houver' },
+        valor: { type: 'number', description: 'valor em R$; 0 se não informado' },
+        meses: { type: 'number', description: 'prazo em meses até o vencimento ou resgate; 0 se não informado' },
+      },
+    } },
+    duvidas: { type: 'array', items: { type: 'string' }, description: 'o que ficou ambíguo e qual suposição foi feita' },
+    comentario: { type: 'string', description: 'análise em markdown' },
+  },
+};
+function sistemaAplicacoes(cen) {
+  return `Você ajuda um investidor brasileiro a comparar aplicações financeiras. Ele descreve em texto livre o que tem ou pensa ter.
+1. Extraia CADA aplicação para o JSON. Tipos permitidos: ${Object.keys(TIPOS_COMPARAR).join(', ')}. Tesouro Selic usa idx "Selic" (taxa = adicional, normalmente 0,1). Poupança usa idx "—" e taxa 0. Algo fora da lista (ações, FII, cripto, previdência) vai como "Outro (taxa líquida)" com idx "Líquida" e a taxa líquida anual que ele disser, ou uma estimativa conservadora explicada em "duvidas". Converta datas de vencimento em meses a partir de hoje (${new Date().toLocaleDateString('pt-BR')}). Use 0 para valor ou prazo não informados.
+2. Em "duvidas", liste o que estava ambíguo e a suposição feita.
+3. Em "comentario" (markdown, português direto): "## O que eu entendi" (uma linha por aplicação), "## Mais eficiente" (qual tende a render mais líquido ao ano e por quê: isenção de IR, taxa, custos, come-cotas, prazo), "## Cuidados" (liquidez, FGC até R$ 250 mil por instituição, carência de LCI/LCA, risco de emissor, marcação a mercado). Não invente valores em reais: o site calcula os números exatos com o cenário abaixo. Termine com uma linha dizendo que é análise educativa, não recomendação.
+Cenário esperado (Boletim Focus, próximos ${cen.meses} meses): CDI ${(cen.cdi * 100).toFixed(2)}% a.a., Selic ${(cen.selic * 100).toFixed(2)}% a.a., IPCA ${(cen.ipca * 100).toFixed(2)}% a.a.`;
+}
+let IA_APLIC = null;   // última leitura do texto (para "levar para o comparador")
+async function analisarTextoIA() {
+  const out = $('#cmpIaOut'), texto = $('#cmpIaTexto').value.trim(), key = chaveIA();
+  if (texto.length < 10) { out.innerHTML = '<p class="down">Escreva suas aplicações na caixa acima (tipo, taxa, valor e prazo, do jeito que souber).</p>'; $('#cmpIaTexto').focus(); return; }
+  if (!/^sk-ant-/.test(key)) { out.innerHTML = '<p class="down">Cole uma chave da API Anthropic (começa com sk-ant-). Crie em console.anthropic.com → API Keys.</p>'; $('#cmpIaKey').focus(); return; }
+  if (!(typeof chaveCadastrada === 'function' && chaveCadastrada())) { try { $('#cmpIaLembrar').checked ? localStorage.setItem('af2.aikey', key) : localStorage.removeItem('af2.aikey'); } catch {} }
+  const btn = $('#cmpIaRun'); btn.disabled = true; btn.textContent = 'analisando…';
+  out.innerHTML = '<p class="sub">O Claude está lendo suas aplicações (pode levar até um minuto)…</p>';
+  const cen = cenarioCmp();
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2026-10-21',
+        'anthropic-beta': 'server-side-fallback-2026-07-01',          // se o modelo recusar, o servidor tenta outro sozinho
+        'anthropic-dangerous-direct-browser-access': 'true'            // site estático: a chamada sai do navegador
+      },
+      body: JSON.stringify({
+        model: 'claude-opus-5-5', max_tokens: 16000, fallbacks: 'default',
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: ESQUEMA_APLICACOES } },
+        system: sistemaAplicacoes(cen),
+        messages: [{ role: 'user', content: texto }]
+      })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const m = { 401: 'chave inválida ou revogada', 403: 'a chave não tem permissão', 429: 'limite de uso atingido — tente em alguns minutos', 529: 'a API está sobrecarregada — tente de novo' }[r.status] || j.error?.message || `erro ${r.status}`;
+      out.innerHTML = `<p class="down">Não foi possível analisar: ${esc(m)}.</p>`; return;
+    }
+    if (j.stop_reason === 'refusal') { out.innerHTML = '<p class="down">O modelo recusou esta análise. Reescreva o texto e tente de novo.</p>'; return; }
+    if (j.stop_reason === 'max_tokens') { out.innerHTML = '<p class="down">A resposta ficou longa demais e foi cortada. Tente com menos aplicações por vez.</p>'; return; }
+    let dados;
+    try { dados = JSON.parse((j.content || []).filter(b => b.type === 'text').map(b => b.text).join('')); } catch { out.innerHTML = '<p class="down">A resposta veio num formato inesperado. Tente de novo.</p>'; return; }
+    if (!dados.aplicacoes?.length) { out.innerHTML = '<p class="down">Não encontrei nenhuma aplicação no texto. Diga o tipo (CDB, LCI, Tesouro…), a taxa e, se souber, valor e prazo.</p>'; return; }
+    IA_APLIC = dados.aplicacoes;
+    renderTextoIA(dados, j.model);
+  } catch (e) {
+    out.innerHTML = `<p class="down">Falha de conexão com a API: ${esc(e.message)}.</p>`;
+  } finally { btn.disabled = false; btn.textContent = 'Analisar com IA'; }
+}
+function renderTextoIA(dados, modelo) {
+  const taxasPrazo = m => { const cdi = cdiMedio(m); return { cdi, selic: cdi + spreadCdi(), ipca: ipcaMedio(m), trMes: M.trMes }; };
+  const { linhas, melhor } = rankearEficiencia(dados.aplicacoes, { valor: CMP.valor, meses: CMP.meses }, taxasPrazo);
+  const faltou = linhas.some(l => !l.valorInformado || !l.prazoInformado);
+  const pos = l => l.valido ? linhas.filter(x => x.valido).indexOf(l) + 1 : '—';
+  $('#cmpIaOut').innerHTML = `
+    ${melhor ? `<div class="cmp-melhor"><span class="cmp-vence">Mais eficiente</span><span class="cmp-nome">${esc(melhor.descricao)}</span>
+      <p>${pct(melhor.liqAA)} ao ano já sem imposto e custos (${pct(melhor.real)} acima da inflação)${melhor.eqCdb && !TIPOS_COMPARAR[melhor.tipo].ir ? ` — por ser isenta, equivale a um CDB de ${nf(melhor.eqCdb, 1)}% do CDI` : ''}.</p></div>` : '<p class="down">Nenhuma aplicação existe com o prazo informado (veja os avisos).</p>'}
+    <div class="scroll livre mt" tabindex="0" role="region" aria-label="Ranking das aplicações descritas"><table id="cmpIaTbl"><thead><tr><th>#</th><th>Aplicação (como a IA entendeu)</th><th class="r">Valor</th><th class="r">Prazo</th><th class="r">Líquido ao ano</th><th class="r so-desk">Acima da inflação</th><th class="r so-desk">Equivale a CDB de</th><th class="r">Você recebe</th></tr></thead><tbody>
+    ${linhas.map(l => `<tr class="${l === melhor ? 'lider' : l.valido ? '' : 'invalido'}"><td>${pos(l)}</td>
+      <td><b>${esc(l.descricao)}</b> <span class="sub">· ${esc(nomeAplicacao({ ...l, nome: '' }))}</span>${l.avisos.map(x => `<span class="cmp-aviso">${esc(x)}</span>`).join('')}</td>
+      <td class="r num">${brl(l.valor)}${l.valorInformado ? '' : '<span class="cmp-aviso">padrão</span>'}</td>
+      <td class="r num">${l.meses} m${l.prazoInformado ? '' : '<span class="cmp-aviso">padrão</span>'}</td>
+      <td class="r num"><b>${pct(l.liqAA)}</b></td><td class="r num so-desk">${pct(l.real)}</td>
+      <td class="r num so-desk">${l.eqCdb ? nf(l.eqCdb, 1) + '% CDI' : '—'}</td><td class="r num">${brl(l.final)}</td></tr>`).join('')}
+    </tbody></table></div>
+    ${faltou ? `<p class="sub mt">Onde o texto não dizia valor ou prazo, usei os campos do comparador abaixo (${brl(CMP.valor)} por ${CMP.meses} meses).</p>` : ''}
+    ${dados.duvidas?.length ? `<p class="sub mt"><b>O que a IA supôs:</b></p><ul class="cmp-duvidas">${dados.duvidas.map(d => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}
+    <div class="row mt"><button class="btn" id="cmpIaLevar">Levar para o comparador</button></div>
+    <div class="ai">${mdSimples(dados.comentario || '')}<p class="sub">Leitura do texto por ${esc(modelo || 'Claude')}; os números são calculados pelo site · ${new Date().toLocaleString('pt-BR')}</p></div>`;
+  $('#cmpIaLevar').onclick = () => {
+    CMP.itens = linhas.map(l => ({ id: cmpSeq++, nome: l.descricao, tipo: l.tipo, idx: l.idx, taxa: l.taxa, adm: l.adm }));
+    salvarCmp(); renderCmpEditor(); renderCmp();
+    $('#cmpTbl').scrollIntoView({ behavior: SUAVE, block: 'start' });
+  };
+}
+
 function adicionarAoComparador(o, valor, meses) {
   const mapa = { 'Tesouro Pré': 'Tesouro Prefixado' };
   const tipo = mapa[o.tipo] || (TIPOS_COMPARAR[o.tipo] ? o.tipo : 'CDB');
@@ -1074,8 +1171,9 @@ function goto(tab) {
   if (tab === 'tm' && Object.keys(U).length) renderTM();
 }
 async function atualizarDados() {
-  try { await loadScript('dados.js'); } catch {}
-  if (!store.get('af2.offers', null)) { try { await loadScript('ofertas.js'); OFF = BASE_OFF(); } catch {} }
+  // a cópia privada (fora do GitHub) busca os dados do site publicado para estar sempre em dia
+  try { await loadScript(window.AF_CONFIG?.dadosUrl || 'dados.js'); } catch {}
+  if (!store.get('af2.offers', null)) { try { await loadScript(window.AF_CONFIG?.ofertasUrl || 'ofertas.js'); OFF = BASE_OFF(); } catch {} }
   renderTudo();
 }
 document.querySelectorAll('div.tabs [role=tab]').forEach(b => b.onclick = () => goto(b.dataset.tab));
@@ -1094,6 +1192,16 @@ $('#simCmpBtn').onclick = () => { if (SIM.o) adicionarAoComparador(SIM.o, +$('#s
   CMP.valor = Math.max(100, +$('#cmpValor').value || 0); CMP.meses = Math.min(360, Math.max(1, Math.round(+$('#cmpPrazo').value || 1)));
   salvarCmp(); renderCmp();
 }));
+$('#cmpIaRun').onclick = analisarTextoIA;
+// carteira.js (onde vive chaveCadastrada) carrega depois deste arquivo: decide quando a página terminar
+document.addEventListener('DOMContentLoaded', () => {
+if (typeof chaveCadastrada === 'function' && chaveCadastrada()) {
+  $('#cmpIaKey').hidden = true; $('#cmpIaLembrarL').hidden = true;
+  $('#cmpIaSub').innerHTML = 'Escreva do seu jeito todas as aplicações que você tem ou está pensando. O Claude entende cada uma e o site calcula, com IR, custos e Focus, qual é a mais eficiente (maior rendimento líquido ao ano). <b>Versão privada:</b> usa a chave cadastrada no <code>config.js</code>.';
+} else {
+  try { const k = localStorage.getItem('af2.aikey'); if (k) { $('#cmpIaKey').value = k; $('#cmpIaLembrar').checked = true; } } catch {}
+}
+});
 $('#cmpAdd').onclick = () => {
   CMP.itens.push({ id: cmpSeq++, tipo: 'CDB', idx: 'CDI', taxa: 100 }); salvarCmp(); renderCmpEditor(); renderCmp();
   $(`#cmpTbl tr[data-i="${CMP.itens.length - 1}"] [data-k="tipo"]`)?.focus();

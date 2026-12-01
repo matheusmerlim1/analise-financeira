@@ -296,4 +296,30 @@ function compararAplicacoes(itens, cen) {
   return { linhas, melhor };
 }
 
-if (typeof module !== 'undefined') module.exports = { TIPOS_COMPARAR, brutoAnual, avaliarAplicacao, compararAplicacoes,  aliquotaIR, dimensionar, distribuirAporte, evolucaoCarteira, indiceAcumulado, rentabilidade, instituicaoLiquidada, extratosMovimentacao, periodoDisponivel, geradorSemente, percentilOrd, alinharAosDias, retornosDiarios, limparSaltos, simularTrades, simularFuturos, leituraFuturos };
+/* aplicações que a IA leu do texto da pessoa: corrige tipo/indexador fora da lista e completa valor e prazo */
+function normalizarAplicacaoIA(a, padrao) {
+  const tipo = TIPOS_COMPARAR[a.tipo] ? a.tipo : 'Outro (taxa líquida)';
+  const regra = TIPOS_COMPARAR[tipo];
+  const idx = regra.idx.includes(a.idx) ? a.idx : regra.idx[0];
+  const num = v => (Number.isFinite(+v) && +v > 0 ? +v : 0);
+  return {
+    descricao: String(a.descricao || '').trim() || tipo, tipo, idx,
+    taxa: tipo === 'Poupança' ? 0 : (num(a.taxa) || regra.taxa),
+    adm: regra.fundo ? (Number.isFinite(+a.adm) && +a.adm >= 0 ? +a.adm : regra.adm) : undefined,
+    valor: num(a.valor) || padrao.valor, meses: Math.round(num(a.meses)) || padrao.meses,
+    valorInformado: !!num(a.valor), prazoInformado: !!num(a.meses),
+  };
+}
+
+/* eficiência = rendimento líquido ao ano: compara aplicações com valores e prazos diferentes.
+ * taxas(meses) devolve { cdi, selic, ipca, trMes } médios esperados para aquele prazo. */
+function rankearEficiencia(aplicacoes, padrao, taxas) {
+  const linhas = aplicacoes.map(a => {
+    const it = normalizarAplicacaoIA(a, padrao);
+    return { ...avaliarAplicacao(it, { valor: it.valor, meses: it.meses, ...taxas(it.meses) }), ...it };
+  }).sort((a, b) => (b.valido - a.valido) || (b.liqAA - a.liqAA));
+  const melhor = linhas.find(l => l.valido) || null;
+  return { linhas, melhor };
+}
+
+if (typeof module !== 'undefined') module.exports = { normalizarAplicacaoIA, rankearEficiencia,  TIPOS_COMPARAR, brutoAnual, avaliarAplicacao, compararAplicacoes,  aliquotaIR, dimensionar, distribuirAporte, evolucaoCarteira, indiceAcumulado, rentabilidade, instituicaoLiquidada, extratosMovimentacao, periodoDisponivel, geradorSemente, percentilOrd, alinharAosDias, retornosDiarios, limparSaltos, simularTrades, simularFuturos, leituraFuturos };

@@ -170,3 +170,28 @@ describe('comparador de aplicações', () => {
     expect(pre.avisos.join(' ')).toMatch(/vencimento/);
   });
 });
+
+describe('aplicações descritas em texto (lidas pela IA)', () => {
+  const { normalizarAplicacaoIA, rankearEficiencia } = require('../calculos');
+  const padrao = { valor: 10000, meses: 24 };
+  const taxas = () => ({ cdi: .10, selic: .101, ipca: .045, trMes: 0 });
+  test('tipo ou indexador desconhecido vira algo válido; valor e prazo faltando usam o padrão', () => {
+    const a = normalizarAplicacaoIA({ descricao: 'cripto', tipo: 'Bitcoin', idx: 'X', taxa: 20, valor: 0, meses: 0 }, padrao);
+    expect(a).toMatchObject({ tipo: 'Outro (taxa líquida)', idx: 'Líquida', taxa: 20, valor: 10000, meses: 24, valorInformado: false });
+    const b = normalizarAplicacaoIA({ descricao: 'Tesouro', tipo: 'Tesouro Selic', idx: 'CDI', taxa: 0, valor: 5000, meses: 12 }, padrao);
+    expect(b).toMatchObject({ idx: 'Selic', taxa: 0.1, valor: 5000, meses: 12, valorInformado: true });
+    expect(normalizarAplicacaoIA({ tipo: 'Fundo DI / Renda fixa', idx: 'CDI', taxa: 100 }, padrao).adm).toBe(0.5);
+  });
+  test('ranking por rendimento líquido ao ano, mesmo com valores e prazos diferentes', () => {
+    const { linhas, melhor } = rankearEficiencia([
+      { descricao: 'poupança', tipo: 'Poupança', idx: '—', valor: 8000, meses: 0 },
+      { descricao: 'CDB Inter', tipo: 'CDB', idx: 'CDI', taxa: 110, valor: 20000, meses: 36 },
+      { descricao: 'LCI', tipo: 'LCI', idx: 'CDI', taxa: 100, valor: 15000, meses: 24 },
+    ], padrao, taxas);
+    expect(melhor.descricao).toBe('LCI');                       // 100% isento > 110% tributado (≈ 94% líquido) > poupança
+    expect(linhas.map(l => l.descricao)).toEqual(['LCI', 'CDB Inter', 'poupança']);
+    expect(linhas[1].valor).toBe(20000);
+    expect(linhas[1].meses).toBe(36);
+    expect(linhas[0].liqAA).toBeGreaterThan(linhas[1].liqAA);
+  });
+});

@@ -91,6 +91,7 @@ input:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px}
 input[type=range]{padding:0;accent-color:var(--accent)}
 input[type=checkbox]{accent-color:var(--accent)}
 label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ink-2);font-weight:500}
+[hidden]{display:none !important}
 label.ck{display:inline-flex;gap:5px;align-items:center;font-size:12px;color:var(--ink-2);cursor:pointer}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .btn{font:inherit;font-weight:500;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:5px 10px;border-radius:7px;cursor:pointer}
@@ -179,6 +180,9 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
 #cmpRank tr.invalido td{opacity:.75}
 .cmp-aviso{display:block;font-size:12px;color:var(--warn)}
 #cmpChartBox{height:220px}
+#cmpIaTexto{width:100%;min-height:110px;resize:vertical;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+#cmpIaOut .ai{margin-top:10px}
+#cmpIaOut .cmp-duvidas{margin:8px 0 0;padding-left:18px;color:var(--warn)}
 @media (max-width:640px){
   .cmp-tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .cmp-tbl,.cmp-tbl tbody,.cmp-tbl tr,.cmp-tbl td{display:block;width:100%}
@@ -358,7 +362,7 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
       </div>
       <div class="card mt">
         <div class="row sp"><h2>Análise com IA (Claude)</h2><span class="pill acc">opcional</span></div>
-        <p class="sub">Envia um resumo da carteira (tipos, valores, taxas — sem nome, CPF ou conta) e o contexto de mercado ao Claude, usando a <b>sua</b> chave da API Anthropic (console.anthropic.com). A chave vai direto do seu navegador para a Anthropic; este site não tem servidor.</p>
+        <p class="sub" id="aiSub">Envia um resumo da carteira (tipos, valores, taxas — sem nome, CPF ou conta) e o contexto de mercado ao Claude, usando a <b>sua</b> chave da API Anthropic (console.anthropic.com). A chave vai direto do seu navegador para a Anthropic; este site não tem servidor.</p>
         <div class="row mt">
           <input id="aiKey" type="password" placeholder="sk-ant-…" aria-label="Sua chave da API Anthropic" autocomplete="off" style="flex:1;min-width:200px">
           <label class="ck"><input type="checkbox" id="aiRemember"> lembrar neste navegador</label>
@@ -464,7 +468,19 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
 
   <!-- COMPARAR APLICAÇÕES -->
   <section class="tab" id="tab-cmp" role="tabpanel" aria-labelledby="aba-cmp">
-    <div class="card">
+    <div class="card" id="cmpIaCard">
+      <div class="row sp"><h2>Descreva suas aplicações e a IA compara</h2><span class="pill acc">análise com IA</span></div>
+      <p class="sub" id="cmpIaSub">Escreva do seu jeito todas as aplicações que você tem ou está pensando. O Claude entende cada uma e o site calcula, com IR, custos e Focus, qual é a mais eficiente (maior rendimento líquido ao ano). Usa a <b>sua</b> chave da API Anthropic, que vai direto do navegador para a Anthropic.</p>
+      <label class="f mt" for="cmpIaTexto">Suas aplicações</label>
+      <textarea id="cmpIaTexto" rows="5" placeholder="Ex.: Tenho 20 mil num CDB do Inter a 110% do CDI até 2028, 8 mil na poupança, 15 mil numa LCI de 93% do CDI por 2 anos e penso em pôr 10 mil no Tesouro IPCA+ 2035."></textarea>
+      <div class="row mt">
+        <input id="cmpIaKey" type="password" placeholder="sk-ant-…" aria-label="Sua chave da API Anthropic" autocomplete="off" style="flex:1;min-width:200px">
+        <label class="ck" id="cmpIaLembrarL"><input type="checkbox" id="cmpIaLembrar"> lembrar neste navegador</label>
+        <button class="btn" id="cmpIaRun">Analisar com IA</button>
+      </div>
+      <div id="cmpIaOut" class="mt" aria-live="polite"></div>
+    </div>
+    <div class="card mt">
       <h2>Qual aplicação rende mais?</h2>
       <p class="sub">Cadastre as opções que você está considerando, de qualquer tipo. Todas usam o mesmo valor e o mesmo prazo, para comparar de igual para igual.</p>
       <div class="form mt cmp-form">
@@ -642,9 +658,9 @@ tr[tabindex]:focus-visible{outline-offset:-2px}
 <script src="ofertas.js"></script>
 <script src="dados.js"></script>
 <script src="importadores.js"></script>
-<script src="calculos.js?v=20261130"></script>
-<script src="app.js?v=20261130"></script>
-<script src="carteira.js?v=20261031"></script>
+<script src="calculos.js?v=20261201"></script>
+<script src="app.js?v=20261201"></script>
+<script src="carteira.js?v=20261201"></script>
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">
 <a id="mr-portfolio-btn" href="https://matheusmerlim1.github.io/" target="_blank" rel="noopener"

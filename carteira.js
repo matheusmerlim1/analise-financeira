@@ -647,11 +647,13 @@ function mdSimples(t) {
     return `<p>${b.replace(/\n/g, '<br>')}</p>`;
   }).join('');
 }
+/* versão privada: config.js (que nunca vai para o GitHub) traz a chave do dono; a pública não tem config.js */
+const chaveCadastrada = () => { const k = window.AF_CONFIG?.apiKey || ''; return /^sk-ant-/.test(k) ? k : ''; };
 async function analisarIA() {
-  const out = $('#aiOut'), key = $('#aiKey').value.trim(), d = EXIST;
+  const out = $('#aiOut'), key = chaveCadastrada() || $('#aiKey').value.trim(), d = EXIST;
   if (!d?.total) { out.innerHTML = '<p class="down">Adicione seus investimentos antes.</p>'; return; }
   if (!/^sk-ant-/.test(key)) { out.innerHTML = '<p class="down">Cole uma chave da API Anthropic (começa com sk-ant-). Crie em console.anthropic.com → API Keys.</p>'; return; }
-  try { $('#aiRemember').checked ? localStorage.setItem('af2.aikey', key) : localStorage.removeItem('af2.aikey'); } catch {}
+  if (!chaveCadastrada()) { try { $('#aiRemember').checked ? localStorage.setItem('af2.aikey', key) : localStorage.removeItem('af2.aikey'); } catch {} }
   const btn = $('#aiRun'); btn.disabled = true; btn.textContent = 'analisando…';
   out.innerHTML = '<p class="sub">O Claude está analisando a carteira (pode levar até um minuto)…</p>';
   try {
@@ -708,6 +710,11 @@ $('#evoAgr').onchange = e => { EVO.agr = e.target.value; EVO.off = []; EVO.offIn
 (() => {
   const e = store.get('af2.exist', null);
   if (e) { $('#ePerfil').value = e.perfil; $('#ePrazo').value = e.prazo; $('#eAporte').value = e.aporte; $('#eRes').value = Math.round(e.res * 100); $('#eCap').value = Math.round(e.cap * 100); if (e.obj) $('#eObj').value = e.obj; }
-  try { const k = localStorage.getItem('af2.aikey'); if (k) { $('#aiKey').value = k; $('#aiRemember').checked = true; } } catch {}
+  if (chaveCadastrada()) {
+    $('#aiKey').hidden = true; $('#aiRemember').closest('label').hidden = true;
+    $('#aiSub').innerHTML = 'Versão privada: usa a <b>chave cadastrada</b> no <code>config.js</code> desta pasta. Envia um resumo da carteira (tipos, valores, taxas — sem nome, CPF ou conta) e o contexto de mercado ao Claude; a chamada sai direto deste computador para a Anthropic.';
+  } else {
+    try { const k = localStorage.getItem('af2.aikey'); if (k) { $('#aiKey').value = k; $('#aiRemember').checked = true; } } catch {}
+  }
   modo(store.get('af2.modo', 'zero'));
 })();
